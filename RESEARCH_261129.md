@@ -27,4 +27,14 @@ python -m compileall -q lib utils trainer.py train_*.py test_*.py
 python -m unittest discover -s tests -p test_research_261129.py
 ```
 
-测试覆盖4组开关、二分类/4类/9类、前向、反向、有限数值与严格权重重载。本次仅提交代码和测试，未执行真实项目训练，不能把测试文件存在说成测试通过。先以小批量试跑，再进行固定划分、至少3随机种子配对实验，报告 Dice、HD95、逐类指标和资源消耗。原模块忠实复现也是必要对照，当前不提供所有原模块的直接实现。THOP与新增非卷积算子近似估算分开记录，不等于精确总FLOPs。不能保证Dice升高、HD95降低，也没有公认20%学术创新量指标。
+测试覆盖4组开关、二分类/4类/9类、前向、反向、有限数值与严格权重重载。本次仅提交代码和测试，未执行真实项目训练，不能把测试文件存在说成测试通过。先以小批量试跑，再进行固定划分、至少3随机种子配对实验，报告 Dice、HD95、逐类指标和资源消耗。原模块忠实复现也是必要对照，当前不提供所有原模块的直接实现。复杂度统一沿用main原作者cal_params_flops，不乘2、不附加估算；THOP可能漏计自定义算子。不能保证Dice升高、HD95降低，也没有公认20%学术创新量指标。
+
+## 2026-11-29 复杂度统计口径更新
+
+原作者 utils/utils.py 的 cal_params_flops(model, size, logger) 函数体从 main 原样恢复。Synapse、ACDC、Polyp、ISIC、BUSI、Cell和旧SLDGroup入口均通过兼容适配器调用该唯一统计函数。固定输入[1,3,size,size]、THOP原始值除以1e9、参数量除以1e6；不乘2、不补算、不使用其他统计工具。保留日志及model_complexity.txt；适配器仅处理GPU设备、模型模式、随机数状态及日志。原函数需要CUDA，失败会明确记录，不另行替代。原作者称flops的THOP返回值通常是MACs；自定义算子可能漏计。本次只更改复杂度统计及其说明、测试，候选模块计算机制不变。
+
+新增验证命令（尚未在实际环境执行）：
+
+```bash
+python -m unittest discover -s tests -p test_author_complexity_261129.py
+```
