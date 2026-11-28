@@ -2,6 +2,22 @@
 # 严格模式使未定义变量、命令失败和管道中间失败都能立即暴露。
 set -euo pipefail
 
+
+# ==================== 创新模块开关（消融实验） ====================
+# 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
+export WTCONV_ENABLED="${WTCONV_ENABLED:-1}"  # 小波卷积：0关闭，1开启
+export UACA_ENABLED="${UACA_ENABLED:-1}"  # 不确定性上下文注意力：0关闭，1开启
+# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+case "${WTCONV_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] WTCONV_ENABLED 只能为0或1，当前值：${WTCONV_ENABLED}" >&2; exit 2 ;;
+esac
+case "${UACA_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] UACA_ENABLED 只能为0或1，当前值：${UACA_ENABLED}" >&2; exit 2 ;;
+esac
+# ================================================================
+
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
 RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
 
@@ -139,6 +155,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE=disabled_for_BUSI
 PARAM_NAMES=(
+  WTCONV_ENABLED UACA_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
