@@ -110,10 +110,6 @@ def add_auxiliary_loss(loss,aux,target):
         loss=loss+0.2*((lp+ln)/valid.clamp_min(1)).mean()
     return loss
 
-def functional_flops_estimate(model):
-    # Supplemental estimate only, not complete or a substitute for profiling.
-    return sum(int(getattr(m,"_extra_ops",0)) for m in model.modules())
-
 class FRD(nn.Module):
     """Full-resolution detail residual conditioned on decoder semantics."""
     def __init__(self,c,k):
@@ -131,7 +127,6 @@ class FRD(nn.Module):
             detail=detail+0.2*layer(detail)
         s=resize(self.semantic(feature),detail.shape[-2:])
         g=self.gate(torch.cat((detail,s,(detail-s).abs()),1)).sigmoid()
-        self._extra_ops=detail.numel()*20+x.numel()*12+s.numel()*7
         return self.out(detail*g)
 
 class SFAlign(nn.Module):
@@ -152,7 +147,6 @@ class SFAlign(nn.Module):
         valid=torch.exp(-error.float()).to(skip.dtype)
         gate=self.blend(torch.cat((a,b,error),1)).sigmoid()*valid
         moved=warp(skip,f)
-        self._extra_ops=7*(skip.numel()+r.numel())+10*f.numel()+4*skip.numel()
         return skip+gate*(moved-skip)
 
 class DySample(nn.Module):
@@ -176,7 +170,6 @@ class DySample(nn.Module):
         off=F.pixel_shuffle(off,2).reshape(b,2,self.groups,2*h,2*w).permute(0,2,3,4,1).float()
         grid=base_grid(2*h,2*w,x.device)[:,None]+off*off.new_tensor([2/w,2/h])
         out=F.grid_sample(x.reshape(b*self.groups,c//self.groups,h,w).float(),grid.reshape(b*self.groups,2*h,2*w,2),align_corners=False,padding_mode="border")
-        self._extra_ops=7*out.numel()+15*z.numel()+8*off.numel()
         return out.reshape(b,c,2*h,2*w).to(x.dtype)
 
 class PointRend(nn.Module):
@@ -193,7 +186,6 @@ class PointRend(nn.Module):
         refined=base
         fine=self.detail(feature)
         image=rgb(image)
-        self._extra_ops=0
         result={}
         for _ in range(2):
             refined=F.interpolate(refined,scale_factor=2,mode="bilinear",align_corners=False)
@@ -224,7 +216,6 @@ class PointRend(nn.Module):
             updated=current+self.mlp(values).to(current.dtype)
             refined=refined.flatten(2).scatter(2,idx[:,None].expand(-1,k,-1),updated).reshape(b,k,h,w)
             result={"point_logits":updated,"point_indices":idx}
-            self._extra_ops+=7*(fine.shape[1]+3+2*k)*b*count+15*p.numel()+7*refined.numel()
         return refined,result
 
 class UACA(nn.Module):
@@ -253,7 +244,6 @@ class UACA(nn.Module):
         value=self.value(proto).float().transpose(1,2)
         context=torch.bmm(attention,value).transpose(1,2).reshape(b,-1,h,w).to(feature.dtype)
         gate=(0.25+0.5*u+0.25*dis).to(feature.dtype)
-        self._extra_ops=6*b*h*w*f.shape[1]*masks.shape[1]+12*p.numel()
         return current+gate*self.out(torch.cat((feature,context,u.to(feature.dtype),dis.to(feature.dtype)),1))
 
 class FreqFusion(nn.Module):
@@ -277,7 +267,6 @@ class FreqFusion(nn.Module):
         detail=skip-local_filter(skip,high)
         low_gate=z[:,18:19].sigmoid()*agreement.to(d.dtype)
         high_gate=z[:,19:20].sigmoid()*agreement.to(skip.dtype)
-        self._extra_ops=24*d.numel()+20*skip.numel()+10*a.numel()+5*z.numel()
         return d+low_gate*(smooth-d),skip+high_gate*detail
 
 class WTConv(nn.Module):
@@ -299,7 +288,6 @@ class WTConv(nn.Module):
     def forward(self,x):
         levels=[]
         current=x
-        self._extra_ops=0
         for conv,gate in zip(self.sub,self.gate):
             h,w=current.shape[-2:]
             padded=F.pad(current,(0,w%2,0,h%2),mode="replicate")
@@ -308,12 +296,10 @@ class WTConv(nn.Module):
             flat=z.flatten(1,2)
             v=(conv(flat)*(0.5+gate(flat).sigmoid())).reshape_as(z)
             levels.append((v,h,w))
-            self._extra_ops+=11*flat.numel()
         result=None
         for z,h,w in reversed(levels):
             ll=z[:,:,0] if result is None else z[:,:,0]+result
             result=self.reconstruct(torch.cat((ll[:,:,None],z[:,:,1:]),2))[:,:,:h,:w]
-        self._extra_ops+=3*x.numel()
         return x+0.1*(self.base(x)+result)
 
 class SAPA(nn.Module):
@@ -334,7 +320,6 @@ class SAPA(nn.Module):
         confidence=(1-entropy).clamp(0,1).to(x.dtype)
         mixed=sum(resize(neighbor(x,dy,dx),size,"nearest")*weight[:,i:i+1].to(x.dtype) for i,(dy,dx) in enumerate(OFFSETS))
         base=resize(x,size,"nearest")
-        self._extra_ops=18*q.numel()+22*mixed.numel()+8*weight.numel()
         return base+confidence*(mixed-base)
 
 class GSCNN(nn.Module):
@@ -358,7 +343,6 @@ class GSCNN(nn.Module):
             detail=detail+layer(detail)*gate(torch.cat((detail,semantic,dis),1)).sigmoid()
         edge=self.edge(detail)
         delta=self.residual(torch.cat((detail,semantic),1))
-        self._extra_ops=12*x.numel()+22*detail.numel()+9*edge.numel()
         return current+edge.sigmoid()*(0.5+0.5*dis)*delta,edge
 
 class ARA(nn.Module):
@@ -389,7 +373,6 @@ class ARA(nn.Module):
         context=(weights[:,:1]*self.axis(a,b,v)+weights[:,1:]*self.axis(a,b,v,True)).to(feature.dtype)
         reverse=(1-p[:,1:] if current.shape[1]==1 else 1-p).to(current.dtype)
         gate=0.25+0.5*reverse+0.25*dis.to(current.dtype)
-        self._extra_ops=4*v.numel()*(v.shape[-1]+v.shape[-2])+10*p.numel()
         return current+gate*self.out(torch.cat((feature,context),1))
 
 class ResearchPair(nn.Module):
