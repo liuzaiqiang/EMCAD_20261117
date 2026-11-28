@@ -43,7 +43,8 @@ from lib.networks import EMCADNet
 # get_loader 配对图像/掩膜，并按 train/test 模式返回不同批结构。
 from utils.dataloader_polyp import get_loader as get_loader
 # clip_gradient 做逐参数梯度截断；adjust_lr 是旧阶梯衰减；AvgMeter 记录 loss；cal_params_flops 统计复杂度。
-from utils.utils import clip_gradient, adjust_lr, AvgMeter, cal_params_flops
+from utils.utils import clip_gradient, adjust_lr, AvgMeter
+from lib.model_complexity import log_model_complexity
 
 
 # 边界感知二分类结构损失。输入 pred/mask 通常 [B,1,H,W]；pred 是 logits，mask 是 0/1 float；
@@ -468,7 +469,8 @@ if __name__ == '__main__':
     # 打印主干与解码器名称。
     print(f"Encoder: {opt.encoder} | Decoder: EMCAD")
     # 统计参数量/FLOPs并通过 logging 记录；该辅助函数可能执行一次虚拟前向。
-    cal_params_flops(model, opt.img_size, logging)
+    log_model_complexity(model, (1, 3, opt.img_size, opt.img_size),
+                         output_path=os.path.join(opt.train_save, 'model_complexity.txt'))
     # 创建 AdamW，位置参数 opt.lr 作为学习率，weight_decay=1e-4。
     optimizer = torch.optim.AdamW(model.parameters(), opt.lr, weight_decay=1e-4)
     # 余弦调度在 opt.epoch 轮内从当前学习率逐步降至 1e-6。
