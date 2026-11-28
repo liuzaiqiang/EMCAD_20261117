@@ -9,6 +9,8 @@ set -euo pipefail
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export FRD_ENABLED="${FRD_ENABLED:-1}"  # 全分辨率细节旁路：0关闭，1开启
 export UACA_ENABLED="${UACA_ENABLED:-1}"  # 不确定性上下文注意力：0关闭，1开启
+
+
 # 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
 case "${FRD_ENABLED}" in
   0|1) ;;
@@ -43,8 +45,8 @@ SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-84.10}"
 
 
 #210服务器
-#CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-#CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
+CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 
 
 #autoDL
