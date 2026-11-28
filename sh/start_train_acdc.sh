@@ -2,6 +2,22 @@
 # Bash 严格模式：命令失败、未定义变量或管道中间失败时立即退出，避免带错误路径继续启动任务。
 set -euo pipefail
 
+
+# ==================== 创新模块开关（消融实验） ====================
+# 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
+export FREQFUSION_ENABLED="${FREQFUSION_ENABLED:-1}"  # 频率感知融合：0关闭，1开启
+export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
+# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+case "${FREQFUSION_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] FREQFUSION_ENABLED 只能为0或1，当前值：${FREQFUSION_ENABLED}" >&2; exit 2 ;;
+esac
+case "${POINTREND_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
+esac
+# ================================================================
+
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
 RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
 #205
@@ -99,6 +115,7 @@ LOG_FILE="${RUN_DIR}/launcher.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
+  FREQFUSION_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
