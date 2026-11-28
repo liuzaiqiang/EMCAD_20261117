@@ -9,6 +9,9 @@ set -euo pipefail
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
 export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
+
+
+
 # 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
@@ -21,11 +24,11 @@ esac
 # ================================================================
 
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-未填写本次实验目的}"
+RUN_PURPOSE="${RUN_PURPOSE:-全套验证}"
 
 
 # 默认使用 GPU 0；连续队列也可通过 CUDA_DEVICE 覆盖，供启动器之间统一选卡。
-export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-1}"
 
 
 # Synapse 动态前 N：0 使用原有 best.pth 保存；1 计算入榜轮次的完整指标。
@@ -38,8 +41,8 @@ SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-84.10}"
 #CONDA_ENV_PREFIX="/home/mlf/anaconda3/envs/sld_emcad"
 
 #209服务器
-#CONDA_BASE="${CONDA_BASE:-/home/mlf/anaconda3}"
-#CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/mlf/anaconda3/envs/sld_emcad}"
+CONDA_BASE="${CONDA_BASE:-/home/mlf/anaconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/home/mlf/anaconda3/envs/sld_emcad}"
 
 
 #210服务器
