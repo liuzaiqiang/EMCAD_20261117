@@ -2,6 +2,22 @@
 # Bash严格模式让路径检查、环境激活或后台命令准备失败时立即退出。
 set -euo pipefail
 
+
+# ==================== 创新模块开关（消融实验） ====================
+# 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
+export SFALIGN_ENABLED="${SFALIGN_ENABLED:-1}"  # 空间对齐：0关闭，1开启
+export GSCNN_ENABLED="${GSCNN_ENABLED:-1}"  # 门控形状分支：0关闭，1开启
+# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+case "${SFALIGN_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] SFALIGN_ENABLED 只能为0或1，当前值：${SFALIGN_ENABLED}" >&2; exit 2 ;;
+esac
+case "${GSCNN_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] GSCNN_ENABLED 只能为0或1，当前值：${GSCNN_ENABLED}" >&2; exit 2 ;;
+esac
+# ================================================================
+
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
 RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
 
@@ -165,6 +181,7 @@ LOG_FILE="${RUN_DIR}/launcher.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
+  SFALIGN_ENABLED GSCNN_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
