@@ -76,7 +76,7 @@ LOG_DIR="${RUN_DIR}"
 mkdir -p "${CKPT_DIR}/test_results"
 mkdir "${RUN_DIR}"
 TEST_SAVE_DIR="${RUN_DIR}/outputs"
-LOG_FILE="${RUN_DIR}/launcher.log"
+LOG_FILE="${RUN_DIR}/test.log"
 
 
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
