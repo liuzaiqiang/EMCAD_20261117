@@ -897,6 +897,7 @@ def cal_params_flops(model, size, logger):
     # profile 可能真的执行模型 forward，因此模型所在 device、输入 dtype 和模型
     # 当前模式都必须兼容；统计前最好确保没有正在进行的训练梯度累积。
     flops, params = profile(model, inputs=(input,))
+    
     # 以十亿为单位打印 FLOPs。
     print('flops', flops / 1e9)  ## 打印计算量
     # 以百万为单位打印 THOP 参数量。
