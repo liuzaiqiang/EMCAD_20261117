@@ -1,62 +1,58 @@
-"""在不改动训练逻辑的前提下，记录模型参数量和计算量。"""
+"""Compatibility adapter: only the original EMCAD cal_params_flops is used.
 
+The original function in utils/utils.py is restored verbatim from main.
+No additional profiling, arithmetic conversion or custom estimates.
+"""
 import logging
 
 import torch
 
 
 def log_model_complexity(model, input_shape, prefix="model", output_path=None):
-    """对已经构建完成的模型做一次性复杂度探测，并写入当前训练日志。
+    """Keep the existing training call signature and sidecar log.
 
-    这里的探测只用于实验记录，不参与反向传播，也不修改模型结构、权重或
-    优化器。THOP 原生返回 MACs（乘加次数），论文中常见的 FLOPs 口径将一次
-    乘法和一次加法分别计数，因此这里按 ``FLOPs = 2 * MACs`` 写入日志。
+    The caller's channel count is deliberately ignored: the original function
+    always profiles [1, 3, size, size] on CUDA. No CPU or other profiler fallback.
     """
-    # DataParallel 只是训练时的外层包装。复杂度工具应当分析真正的网络模块，
-    # 否则可能把并行封装当成网络本身，或者在不同 GPU 数量下得到不一致结果。
+    from utils.utils import cal_params_flops
+
+    if len(input_shape) != 4 or input_shape[-2] != input_shape[-1]:
+        raise ValueError("Original EMCAD profiling requires a square input size")
+    size = int(input_shape[-1])
     target = model.module if isinstance(model, torch.nn.DataParallel) else model
-
-    # 参数量与输入尺寸即使没有安装 thop 也可以记录；参数量统计包含可训练和
-    # 不可训练参数，和论文中通常报告的 total parameters 口径一致。
-    parameter_count = sum(parameter.numel() for parameter in target.parameters())
+    device = next(target.parameters()).device
     records = [
-        "{}_parameters={}".format(prefix, parameter_count),
-        "{}_complexity_input_shape={}".format(prefix, tuple(input_shape)),
+        "{}_complexity_method=utils.utils.cal_params_flops (main)".format(prefix),
+        "{}_complexity_input_shape={}".format(prefix, (1, 3, size, size)),
+        "{}_complexity_units=author THOP value / 1e9; params / 1e6; no x2".format(prefix),
     ]
-    logging.info("%s_parameters=%d", prefix, parameter_count)
-    logging.info("%s_complexity_input_shape=%s", prefix, tuple(input_shape))
+    for line in records:
+        logging.info("%s", line)
 
-    # 训练入口在这里传入的是已经迁移到 CPU/GPU 的模型。保存原始 training 状态，
-    # 使本次探测结束后恢复到调用前状态，避免 BatchNorm/Dropout 状态影响后续训练。
-    was_training = target.training
+    class ProfileLogger:
+        def info(self, message, *args):
+            line = message % args if args else message
+            records.append(line)
+            logging.info("%s", line)
+
+    modes = [(module, module.training) for module in target.modules()]
     try:
-        # thop 是 requirements.txt 中声明的可选统计依赖。导入放在函数内部，
-        # 这样即使用户暂时没有安装它，训练仍可启动并至少记录参数量。
-        from thop import profile
-
+        if device.type != "cuda":
+            raise RuntimeError("Original cal_params_flops requires a CUDA model and input")
         target.eval()
-        # dummy input 必须和模型参数位于同一设备，否则 GPU 训练时会设备不匹配。
-        device = next(target.parameters()).device
-        dummy_input = torch.zeros(tuple(input_shape), device=device)
-        # 关闭梯度，避免复杂度探测额外分配反向图显存；verbose=False 防止 THOP
-        # 把逐层统计刷屏，只把汇总结果写入训练日志。
-        with torch.no_grad():
-            macs, _ = profile(target, inputs=(dummy_input,), verbose=False)
-        logging.info("%s_macs=%.0f", prefix, macs)
-        logging.info("%s_flops=%.0f (2 * MACs)", prefix, 2.0 * macs)
-        records.extend([
-            "{}_macs={:.0f}".format(prefix, macs),
-            "{}_flops={:.0f} (2 * MACs)".format(prefix, 2.0 * macs),
-        ])
+        # Ensure the author's .cuda() targets the actual model GPU, and profiling
+        # does not consume the experiment's random sequence.
+        with torch.cuda.device(device), torch.random.fork_rng(devices=[device.index]), torch.no_grad():
+            cal_params_flops(target, size, ProfileLogger())
     except Exception as exc:
-        # 统计工具对自定义算子或某些模型分支可能不兼容。复杂度记录失败不应
-        # 让已经可以正常训练的实验失败，因此把具体原因持久化后继续训练。
-        logging.warning("%s_flops_unavailable=%s", prefix, exc)
-        records.append("{}_flops_unavailable={}".format(prefix, exc))
+        # Preserve the baseline policy: a profiler failure is logged, not
+        # substituted by a different statistic or a fabricated value.
+        line = "{}_complexity_unavailable={}".format(prefix, exc)
+        records.append(line)
+        logging.warning("%s", line)
     finally:
-        # 只有调用前处于 train 模式时才切回 train；调用前本来是 eval 时保持原状。
-        if was_training:
-            target.train()
+        for module, training in modes:
+            module.training = training
         if output_path is not None:
             with open(output_path, "w", encoding="utf-8") as stream:
                 stream.write("\n".join(records) + "\n")
