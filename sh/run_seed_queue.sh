@@ -26,6 +26,14 @@
 set -euo pipefail
 
 
+# ==================== 创新模块开关（可选队列覆盖） ====================
+# 默认不覆盖所选 start_train_*.sh 顶部的两个开关。
+# 需要整条队列统一覆盖时，取消注释并设置0或1；也可在启动命令前传环境变量。
+# export SAPA_ENABLED=1  # 相似性感知上采样：0关闭，1开启
+# export POINTREND_ENABLED=1  # 困难点细化：0关闭，1开启
+# ====================================================================
+
+
 #212服务器
 #CONDA_BASE="/home/zym/anaconda3"
 #CONDA_ENV_PREFIX="/home/zym/anaconda3/envs/sld_emcad"

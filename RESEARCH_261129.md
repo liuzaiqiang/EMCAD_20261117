@@ -38,3 +38,7 @@ python -m unittest discover -s tests -p test_research_261129.py
 ```bash
 python -m unittest discover -s tests -p test_author_complexity_261129.py
 ```
+
+## Shell启动器的模块开关（2026-11-29）
+
+六个 start_train_*.sh 文件在严格模式之后、Conda及数据集配置之前显示 `SAPA_ENABLED` 与 `POINTREND_ENABLED` 两个0/1开关（默认1，可修改 `:-1` 为 `:-0`；调用时的环境变量优先）。所有值都在启动前校验并export，写入训练启动日志与config.json；Cell复用Polyp启动器并保留其已export的开关。run_seed_queue.sh 顶部提供可选的两行覆盖配置，默认沿用选定训练启动器。测试入口继续从checkpoint同目录config.json恢复实际训练开关，不单独设置，以免权重结构不一致。

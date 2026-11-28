@@ -14,6 +14,22 @@
 # -e 遇到未处理失败即停，-u 拒绝空未定义变量，pipefail 检查管道中每个环节的退出状态。
 set -euo pipefail
 
+
+# ==================== 创新模块开关（消融实验） ====================
+# 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
+export SAPA_ENABLED="${SAPA_ENABLED:-1}"  # 相似性感知上采样：0关闭，1开启
+export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
+# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+case "${SAPA_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] SAPA_ENABLED 只能为0或1，当前值：${SAPA_ENABLED}" >&2; exit 2 ;;
+esac
+case "${POINTREND_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
+esac
+# ================================================================
+
 # 本次实验要验证的目的；传给共用的 Polyp 启动器并写入 Cell 训练日志。
 export RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
 
