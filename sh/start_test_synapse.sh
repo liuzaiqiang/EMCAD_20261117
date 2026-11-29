@@ -5,6 +5,8 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
+
 
 cd "${PROJECT_DIR}"
 
@@ -35,7 +37,6 @@ export PYTHONNOUSERSITE=1
 PYTHON_BIN="${PYTHON_BIN:-python}"
 
 
-export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 
 # Synapse 测试必须使用与训练一致的模型配置；默认从指定权重同目录读取配置。
 # VOLUME_PATH 和 LIST_DIR 可在调用脚本时覆盖，用于指向服务器实际存放的完整病例及划分列表。

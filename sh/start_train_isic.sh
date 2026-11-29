@@ -7,6 +7,8 @@ set -euo pipefail
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
 export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
+
+
 # 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
@@ -42,8 +44,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-#CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-#CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
+CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 
 
 #autoDL

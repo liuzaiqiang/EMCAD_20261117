@@ -7,22 +7,15 @@ set -euo pipefail
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
 export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
-# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
-case "${DYSAMPLE_ENABLED}" in
-  0|1) ;;
-  *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
-esac
-case "${POINTREND_ENABLED}" in
-  0|1) ;;
-  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
-esac
-# ================================================================
 
-# 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
+
+
+
 #205
 #CONDA_BASE="/home/elham/anaconda3"
 #CONDA_ENV_PREFIX="/home/mlf/anaconda3/envs/sld_emcad"
+
+
 
 #209服务器
 #CONDA_BASE="${CONDA_BASE:-/home/mlf/anaconda3}"
@@ -37,6 +30,25 @@ CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 #autoDL
 #CONDA_BASE="${CONDA_BASE:-/root/miniconda3}"
 #CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/root/miniconda3/envs/sld_emcad}"
+
+
+
+
+# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+case "${DYSAMPLE_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
+esac
+case "${POINTREND_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
+esac
+# ================================================================
+
+# 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
+RUN_PURPOSE="${RUN_PURPOSE:-未填写（请设置 RUN_PURPOSE）}"
+
+
 
 
 

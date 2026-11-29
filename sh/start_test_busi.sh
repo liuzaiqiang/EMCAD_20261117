@@ -10,6 +10,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "${PROJECT_DIR}"
 
+
+
 # 测试进程的标准输出和标准错误统一写入项目 logs 目录；-p 允许目录已存在。
 #205
 #CONDA_BASE="/home/elham/anaconda3"
