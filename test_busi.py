@@ -12,7 +12,7 @@ from lib.test_output_paths import checkpoint_output_dir
 
 # BUSI 复用 test_polyp 的模型、推理、二分类指标和结果保存流程。
 import test_polyp as _base
-from lib.project_paths import DEFAULT_DATA_DIR
+from lib.project_paths import DEFAULT_DATA_DIR, resolve_busi_dataset_root
 # BUSI 加载器额外检查 manifest 和类别分布。
 from utils.dataloader_busi import (
     # 准备数据允许的扩展名。
@@ -381,12 +381,8 @@ def _parse_args():
     )
 
     # 当前准备数据 BUSI 根。
-    dataset_root = (
-        # 公共数据根绝对路径。
-            Path(args.data_root).resolve()
-            # BUSI 子目录。
-            / "BUSI"
-    )
+    dataset_root = resolve_busi_dataset_root(args.data_root)
+    args.dataset_root = str(dataset_root)
 
     # 样本清单。
     manifest_path = (

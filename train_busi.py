@@ -11,7 +11,7 @@ from pathlib import Path
 
 # BUSI 复用 train_polyp 的 EMCAD 模型、二分类损失和训练循环。
 import train_polyp as _base
-from lib.project_paths import DEFAULT_DATA_DIR
+from lib.project_paths import DEFAULT_DATA_DIR, resolve_busi_dataset_root
 # 替换为带 BUSI 清单/类别分布检查的 DataLoader。
 from utils.dataloader_busi import (
     # BUSI get_loader。
@@ -183,12 +183,8 @@ def _parse_args():
     args.no_multi_scale = True
 
     # 准备数据具体 BUSI 根目录。
-    dataset_root = (
-        # data_root 绝对路径。
-            Path(args.data_root).resolve()
-            # BUSI 子目录。
-            / "BUSI"
-    )
+    dataset_root = resolve_busi_dataset_root(args.data_root)
+    args.dataset_root = str(dataset_root)
 
     # 样本清单路径。
     manifest_path = (

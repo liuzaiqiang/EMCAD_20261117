@@ -388,12 +388,9 @@ def main():
             "--threshold must be between 0 and 1"
         )
 
-    # 数据集根形如 <data_root>/<dataset_name>。
-    dataset_root = os.path.join(
-        # 已准备数据总根。
-        args.data_root,
-        # ClinicDB/Kvasir 等具体数据集名。
-        args.dataset_name,
+    # BUSI 提供已解析的根目录，Polyp 使用 data_root/dataset_name。
+    dataset_root = getattr(args, "dataset_root", None) or os.path.join(
+        args.data_root, args.dataset_name
     )
     # 当前评估划分根形如 <dataset_root>/test 或 val。
     split_root = os.path.join(
