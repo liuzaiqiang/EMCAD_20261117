@@ -24,11 +24,11 @@ esac
 # ================================================================
 
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-全套验证}"
+RUN_PURPOSE="${RUN_PURPOSE:-全套验证BUSI数据集}"
 
 
 # 默认使用 GPU 0；连续队列也可通过 CUDA_DEVICE 覆盖，供启动器之间统一选卡。
-export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-1}"
 
 
 # Synapse 动态前 N：0 使用原有 best.pth 保存；1 计算入榜轮次的完整指标。

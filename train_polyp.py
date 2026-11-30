@@ -587,12 +587,9 @@ def main():
             "--threshold must be between 0 and 1"
         )
 
-    # 数据集根为 data_root/dataset_name。
-    dataset_root = os.path.join(
-        # 公共根。
-        args.data_root,
-        # 具体数据集。
-        args.dataset_name,
+    # BUSI 提供已解析的根目录，Polyp 使用 data_root/dataset_name。
+    dataset_root = getattr(args, "dataset_root", None) or os.path.join(
+        args.data_root, args.dataset_name
     )
     # 训练划分根。
     train_root = os.path.join(
