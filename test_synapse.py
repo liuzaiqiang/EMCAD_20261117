@@ -117,9 +117,13 @@ parser.add_argument('--batch_size', type=int, default=6,
 parser.add_argument('--base_lr', type=float, default=0.0001, help='segmentation network learning rate')
 # 每张切片送入网络前缩放到的正方形尺寸；应与训练输入尺寸一致。
 parser.add_argument('--img_size', type=int, default=224, help='input patch size of network input')
-# store_true 却设置 default=True，导致此变量始终为 True，命令行没有对应的关闭旗标。
-# 因而当前代码总会创建预测目录并保存结果；这是现有工程行为，不是论文要求。
-parser.add_argument('--is_savenii', action="store_true", default=True, help='whether to save results during inference')
+# 默认导出 NIfTI 和 PNG，可独立跳过 PNG 或关闭全部图像导出。
+export_group = parser.add_mutually_exclusive_group()
+export_group.add_argument('--is_savenii', action="store_true", default=True, help='save NIfTI volumes')
+export_group.add_argument('--no-save-volumes', dest='is_savenii', action="store_false",
+                          help='compute metrics only, without NIfTI or PNG export')
+parser.add_argument('--no-save-png', dest='save_png', action="store_false",
+                    help='skip slice overlay PNGs and keep NIfTI export enabled')
 
 # 预测保存根目录的初始值；主函数后面会在 is_savenii 分支中重新赋值。
 parser.add_argument('--test_save_dir', type=str, default='predictions', help='saving prediction as nii!')
@@ -174,8 +178,8 @@ else:
 def inference(args, model, test_save_path=None):
     # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
-    # 每批一个病例且不打乱；num_workers=1 用一个子进程读取 H5。
-    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
+    # 每次只加载一个完整病例，避免额外预取大体积占用 RAM 或共享内存。
+    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=0)
     # 记录病例级迭代总数。
     logging.info("{} test iterations per epoch".format(len(testloader)))
     # eval 模式固定 BatchNorm 统计并关闭 Dropout 随机性。
@@ -187,12 +191,12 @@ def inference(args, model, test_save_path=None):
     benchmark = getattr(args, "benchmark", None)
     if benchmark is not None:
         benchmark.case_timings = []
-    # 逐病例迭代；tqdm 包装 enumerate 显示测试进度。
-    for i_batch, sampled_batch in tqdm(enumerate(testloader)):
-        # 取得病例张量最后两个空间维；h、w 后续未使用，属于保留调试变量。
-        h, w = sampled_batch["image"].size()[2:]
+    # 逐病例显示测试进度。
+    for i_batch, sampled_batch in enumerate(tqdm(testloader)):
         # image/label 通常 [1,D,H,W]；case_name 从 batch 的单元素字符串列表取出。
         image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
+        logging.info("SYNAPSE_CASE_START idx=%d case=%s image_shape=%s",
+                     i_batch, case_name, tuple(image.shape))
         # test_single_volume 内部逐切片推理，返回 8 行，每行是 (Dice,HD95,Jaccard,ASD)。
         # 网络四个输出中只取 P[-1]；softmax 将 9 通道 logits 变概率，argmax 选像素类别。
         synchronize(next(model.parameters()).device)
@@ -202,7 +206,7 @@ def inference(args, model, test_save_path=None):
                                       patch_size=[args.img_size, args.img_size],
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
                                       test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
-                                      benchmark=benchmark)
+                                      benchmark=benchmark, save_png=args.save_png)
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
         if benchmark is not None:
@@ -358,7 +362,6 @@ if __name__ == "__main__":
     # 记录 checkpoint 目录短名。
     logging.info(snapshot_name)
 
-    # 当前 is_savenii 因 default=True 实际总会进入该分支。
     if args.is_savenii:
         # 预测结果保存在本次运行目录内。
         args.test_save_dir = os.path.join(output_dir, "predictions")
@@ -366,9 +369,7 @@ if __name__ == "__main__":
         test_save_path = args.test_save_dir
         # 创建输出目录；test_single_volume 会在其中写 PNG 和 NIfTI 文件。
         os.makedirs(test_save_path, exist_ok=True)
-    # 理论上的不保存分支；以当前参数定义无法通过命令行触发。
     else:
-        # None 表示不提供保存路径，但 utils 中的逐切片叠加图代码也依赖路径，需注意当前实现耦合。
         test_save_path = None
     # 启动整测试集推理；返回的状态字符串未被接收，最终结果查看日志与输出文件。
     # 记录环境并把 benchmark 对象挂到 args，保持原 inference 调用接口不变。

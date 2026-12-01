@@ -43,6 +43,13 @@ PYTHON_BIN="${PYTHON_BIN:-python}"
 VOLUME_PATH="${VOLUME_PATH:-${PROJECT_DIR}/../../../../data/Synapse/test_vol_h5}"
 LIST_DIR="${LIST_DIR:-${PROJECT_DIR}/../../../../data/Synapse/lists/lists_Synapse}"
 DATASET="Synapse"
+SAVE_PNG="${SAVE_PNG:-1}"
+EXPORT_FLAGS=()
+case "${SAVE_PNG}" in
+  0) EXPORT_FLAGS+=(--no-save-png) ;;
+  1) ;;
+  *) echo "[ERROR] SAVE_PNG must be 0 or 1" >&2; exit 2 ;;
+esac
 
 # 必须明确指定要测试的权重，兼容 best.pth 和动态前 N 文件。
 CKPT="${CKPT:-}"
@@ -87,7 +94,7 @@ PARAM_NAMES=(
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
   LOG_FILE PID_FILE LOG_DIR CKPT TRAIN_CONFIG
-  VOLUME_PATH LIST_DIR CKPT_DIR TEST_SAVE_DIR
+  VOLUME_PATH LIST_DIR CKPT_DIR TEST_SAVE_DIR SAVE_PNG
 )
 
 {
@@ -109,6 +116,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_synapse.py \
   --test_save_dir "${TEST_SAVE_DIR}" \
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
+  "${EXPORT_FLAGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 

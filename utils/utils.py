@@ -1,5 +1,7 @@
 ﻿# PyTorch 张量与设备操作。
 import torch
+import logging
+import os
 import time
 from lib.benchmarking import synchronize
 # nn 提供 DiceLoss 继承的 Module 基类。
@@ -190,7 +192,8 @@ class AvgMeter(object):
 
 
 # 使用 THOP 计算给定 model 和实际 input_tensor 的 FLOPs/参数量并打印。
-# 适用场景：在模型正式训练前，给一个已经构造好的网络和一份“代表性输入”，快速估计一次前向传播的计算量与参数量。它是实验记录/模型对比工具，不会计算loss、不会调用 backward，也不会更新权重。
+# 适用场景：在模型正式训练前，给一个已经构造好的网络和一份“代表性输入”，快速估计一次前向传播的计算量与参数量。
+# 它是实验记录/模型对比工具，不会计算loss、不会调用 backward，也不会更新权重。
 # input_tensor 的形状和设备必须与 model.forward() 的真实接口一致；如果网络要求 [B,1,H,W]，就不能随便传 [B,3,H,W]。
 # THOP 是通过 forward hook 观察模块执行来估算 FLOPs，因此含有自定义算子、动态分支或多个输出时，统计值可能只是近似值。
 # 不同工具（THOP、ptflops）对一次乘加是否算 1 次或 2 次操作的口径也可能不同，论文中比较复杂度时要保持工具和输入尺寸一致。
@@ -460,7 +463,7 @@ def calculate_dice_percase(pred, gt):
 #   net:   已加载 checkpoint 的 EMCADNet，输入通常要求 [B,1,H,W]；
 #   classes: 类别总数，包含背景 0，例如 Synapse 的 9；
 #   patch_size: 网络训练/推理使用的二维尺寸，例如 [224,224] 或 [256,256]；
-#   test_save_path: 输出目录；不为 None 时会写 NIfTI，并且三维分支还会保存 PNG；
+#   test_save_path: 输出目录；不为 None 时写 NIfTI，save_png 控制三维病例的 PNG；
 #   z_spacing: 保存 NIfTI 时使用的 z 方向体素间距；
 #   class_names: 可选的前景器官名称，用于叠加图标签。
 #
@@ -469,9 +472,8 @@ def calculate_dice_percase(pred, gt):
 #
 # 当前实现有几个必须知道的运行前提：函数内部硬编码 .cuda()，所以没有 CUDA 时即使调用方选择 CPU 也会失败；
 # net.eval() 在每张切片循环内重复调用，语义正确但有少量额外开销；
-# 三维分支的 PNG 保存语句没有用 test_save_path 做条件保护，因而若 test_save_path=None，实际运行到 fig_gt.savefig 时可能报错。这里不修改
-# 这些历史行为，只在注释中把它们标明，便于你沿调用链排查问题。
-def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None, case=None, z_spacing=1,  class_names=None, benchmark=None):
+def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None,
+                       case=None, z_spacing=1, class_names=None, benchmark=None, save_png=True):
     # DataLoader 增加了 batch 维；去掉 batch 后搬到 CPU、断开计算图并转为 NumPy。
     # 评估函数不需要继续建立 autograd 图；detach() 解除历史计算图引用，cpu() 让后面的 NumPy、SciPy 和 SimpleITK 接口可以使用。若传入的是 [D,H,W] 而不是[1,D,H,W]，squeeze(0) 仍可能误删深度维，调用方必须保持约定的 batch 形状。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
@@ -540,75 +542,30 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
                 synchronize(torch.device("cuda"))
                 benchmark.forward_seconds += time.perf_counter() - forward_start
                 benchmark.forward_units += 1
-                # 最后一个输出 P[-1] 是最高空间分辨率的最终预测头。
-                # EMCAD 的训练/推理接口返回多个尺度或多个解码头；这里选择列表最后
-                # 一个作为最终结果，而不是把所有输出平均。训练时的深监督仍可能使用
-                # 全部输出，但本测试函数只使用最终头。
-                base_net = net.module if hasattr(net, 'module') else net
-                outputs = P[-1]
-                # 先在类别维 softmax，再 argmax 得到每像素类别索引，并去掉 batch 维。
-                # softmax 把 logits 变成概率，argmax 再选概率最大的类别；由于只需要
-                # 离散标签而不需要概率值，最后得到 [H,W] 的整数类别图。
-                out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
-                # 搬回 CPU 并转 NumPy，供 SciPy 缩放和病例缓存写入。
-                out = out.cpu().detach().numpy()
-                # 若推理前调整过尺寸，就把离散类别图恢复到原始切片大小。
-                if x != patch_size[0] or y != patch_size[1]:
-                    # 预测图是离散类别编号，必须使用 order=0；否则插值会把类别编号
-                    # 混合成小数，后续 prediction==i 会漏掉这些像素。
-                    # order=0 最近邻插值避免类别编号被插出小数或新类别。
-                    pred = zoom(out, (x / patch_size[0], y / patch_size[1]), order=0)
-                # 原尺寸已经等于 patch_size 时无需二次插值。
-                else:
-                    # 直接沿用网络预测类别图。
-                    pred = out
-                # 把当前二维预测放回整卷对应深度位置。
-                # pred 的空间尺寸已经恢复为 x*y；赋值把本切片结果写到与标签同形状的
-                # 三维缓存中，循环结束后 prediction 就是整个病例的预测标签体。
-                prediction[ind] = pred
-                if benchmark is not None:
-                    synchronize(torch.device("cuda"))
-                    prediction_time_seconds += time.perf_counter() - prediction_start
-                # saving the final output as a PNG file
-                # print(test_save_path + '/'+case + '' +str(ind))
-                # Image.fromarray((pred/8 * 255).astype(np.uint8)).save(test_save_path + '/'+case + '' +str(ind)+'_pred.png')
-                # Image.fromarray((image[ind, :, :] * 255).astype(np.uint8)).save(test_save_path + '/'+case + '' +str(ind)+'_img.png')
-                # Image.fromarray((label[ind, :, :]/8 * 255).astype(np.uint8)).save(test_save_path + '/'+case + '' +str(ind)+'_gt.png')
-                # cmap = plt.cm.tab20(np.arange(len(mask_labels)))
-
-                # 取当前切片的真实多类别标签。
-                lbl = label[ind, :, :]
-                # 收集每个前景类别的真实二值掩膜。
-                # overlay_masks 不直接接受整数标签图，而是希望收到“每个类别一个
-                # bool mask”的列表；因此这里把一张多类 lbl 拆成 C-1 张前景掩膜。
-                masks = []
-                # 跳过背景 0，遍历类别 1..C-1。
-                for i in range(1, classes):
-                    # 与 i 比较得到当前器官的布尔真值掩膜。
-                    masks.append(lbl == i)
-                # 收集每个前景类别的预测二值掩膜。
-                # preds_o 与 masks 必须使用完全相同的类别顺序，否则图例中的颜色会
-                # 对不上器官，造成看图时的误判；因此两个循环都从 1 遍历到 classes-1。
-                preds_o = []
-                # 与真值使用相同类别顺序，确保图例颜色对应。
-                for i in range(1, classes):
-                    # 当前器官预测位置为 True。
-                    preds_o.append(pred == i)
-
-                # 把真实器官掩膜半透明叠加到原始 CT 切片，返回 Matplotlib figure。
-                # mask_alpha=0.5 让底层灰度 CT 仍可见；这一步只生成检查用图，不参与
-                # 指标计算，也不会改变 image、lbl 或 prediction。
-                fig_gt = overlay_masks(image[ind, :, :], masks, labels=mask_labels, colors=cmap, mask_alpha=0.5)
-                # 以完全相同颜色规则叠加预测掩膜，便于并排比较。
-                fig_pred = overlay_masks(image[ind, :, :], preds_o, labels=mask_labels, colors=cmap, mask_alpha=0.5)
-                # Do with that image whatever you want to do.
-                # 以病例名和切片序号保存真值叠加图；当前代码要求 test_save_path 非 None 且目录已存在。
-                # 文件名包含 case 和 ind，便于把图重新对应到具体病例/切片；bbox_inches
-                # 去除多余边缘，dpi=300 适合论文前的人工质量检查，但会增加磁盘写入时间。
-                fig_gt.savefig(test_save_path + '/' + case + '_' + str(ind) + '_gt.png', bbox_inches="tight", dpi=300)
-                # 保存对应预测叠加图，300 dpi 用于较清晰的结果检查。
-                fig_pred.savefig(test_save_path + '/' + case + '_' + str(ind) + '_pred.png', bbox_inches="tight",
-                                 dpi=300)
+            outputs = P[-1]
+            # 先在类别维 softmax，再 argmax 得到每像素类别索引，并去掉 batch 维。
+            # softmax 把 logits 变成概率，argmax 再选概率最大的类别；由于只需要
+            # 离散标签而不需要概率值，最后得到 [H,W] 的整数类别图。
+            out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+            # 搬回 CPU 并转 NumPy，供 SciPy 缩放和病例缓存写入。
+            out = out.cpu().detach().numpy()
+            # 若推理前调整过尺寸，就把离散类别图恢复到原始切片大小。
+            if x != patch_size[0] or y != patch_size[1]:
+                # 预测图是离散类别编号，必须使用 order=0；否则插值会把类别编号
+                # 混合成小数，后续 prediction==i 会漏掉这些像素。
+                # order=0 最近邻插值避免类别编号被插出小数或新类别。
+                pred = zoom(out, (x / patch_size[0], y / patch_size[1]), order=0)
+            # 原尺寸已经等于 patch_size 时无需二次插值。
+            else:
+                # 直接沿用网络预测类别图。
+                pred = out
+            # 把当前二维预测放回整卷对应深度位置。
+            # pred 的空间尺寸已经恢复为 x*y；赋值把本切片结果写到与标签同形状的
+            # 三维缓存中，循环结束后 prediction 就是整个病例的预测标签体。
+            prediction[ind] = pred
+            if benchmark is not None:
+                synchronize(torch.device("cuda"))
+                prediction_time_seconds += time.perf_counter() - prediction_start
 
     # 二维输入分支直接推理一张图，不执行逐深度循环。
     else:
@@ -640,18 +597,18 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             synchronize(torch.device("cuda"))
             benchmark.forward_seconds += time.perf_counter() - forward_start
             benchmark.forward_units += 1
-            # 选择最终最高分辨率预测头。
-            base_net = net.module if hasattr(net, 'module') else net
-            outputs = P[-1]
-            # softmax 后按类别取最大概率索引。
-            out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
-            # 去掉设备和计算图依赖，得到二维预测数组。
-            prediction = out.cpu().detach().numpy()
+        outputs = P[-1]
+        # softmax 后按类别取最大概率索引。
+        out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+        # 去掉设备和计算图依赖，得到二维预测数组。
+        prediction = out.cpu().detach().numpy()
+        if benchmark is not None:
             synchronize(torch.device("cuda"))
             prediction_time_seconds += time.perf_counter() - prediction_start
     if benchmark is not None:
         benchmark.prediction_seconds += prediction_time_seconds
         benchmark.prediction_samples += 1
+    logging.info("SYNAPSE_CASE_PHASE case=%s phase=metrics", case)
     # 保存当前病例每个前景类别的四指标元组。
     # prediction 和 label 都是整数类别图；prediction == i 会生成第 i 类的 bool
     # 掩膜，再由 calculate_metric_percase 计算一个 (Dice, HD95, Jaccard, ASD) 元组。
@@ -664,32 +621,26 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
 
     # 指定输出目录时，额外保存 CT、预测和真值 NIfTI 体数据。
     if test_save_path is not None:
-        # 这里的保存条件只包住 NIfTI 写出；三维分支前面保存 PNG 的两行位于循环中，
-        # 当前代码并没有用相同条件保护它们。输出目录应事先创建，并且 case 不能为 None，
-        # 否则路径拼接会失败。
-        # 从 NumPy [D,H,W] 构造 SimpleITK CT 图像。
-        img_itk = sitk.GetImageFromArray(image.astype(np.float32))
-        # 构造预测标签图像。
-        prd_itk = sitk.GetImageFromArray(prediction.astype(np.float32))
-        # 构造真实标签图像。
-        lab_itk = sitk.GetImageFromArray(label.astype(np.float32))
-        # 设定 x、y 间距为 1，z 间距使用调用方数据集配置。
-        # SimpleITK 的 spacing 顺序是 (x,y,z)，而 NumPy 数组通常按 [z,y,x] 访问；
-        # 这里把面内间距固定成 1，把调用方给出的 z_spacing 写入第三个坐标。
-        # 这只影响保存文件的物理元数据，不会改变 prediction 的数组索引。
-        img_itk.SetSpacing((1, 1, z_spacing))
-        # 预测必须使用同一 spacing，几何评测/查看时才与 CT 对齐。
-        prd_itk.SetSpacing((1, 1, z_spacing))
-        # 真值也设置同样 spacing。
-        lab_itk.SetSpacing((1, 1, z_spacing))
-        # 写出预测标签压缩 NIfTI。
-        # 三个文件使用同一病例前缀，方便在 ITK-SNAP 等软件中同时打开并核对 CT、
-        # 预测和 ground truth；预测/标签使用 float32 保存，读取时仍应按离散类别解释。
-        sitk.WriteImage(prd_itk, test_save_path + '/' + case + "_pred.nii.gz")
-        # 写出归一化 CT 压缩 NIfTI。
-        sitk.WriteImage(img_itk, test_save_path + '/' + case + "_img.nii.gz")
-        # 写出真实标签压缩 NIfTI。
-        sitk.WriteImage(lab_itk, test_save_path + '/' + case + "_gt.nii.gz")
+        logging.info("SYNAPSE_CASE_PHASE case=%s phase=nifti", case)
+        # 逐个构造并释放 ITK 体数据，避免同时持有三个完整副本。
+        spacing = (1, 1, z_spacing) if image.ndim == 3 else (1, 1)
+        for name, volume in (("pred", prediction), ("img", image), ("gt", label)):
+            itk_image = sitk.GetImageFromArray(volume.astype(np.float32, copy=False))
+            itk_image.SetSpacing(spacing)
+            sitk.WriteImage(itk_image, os.path.join(test_save_path, f"{case}_{name}.nii.gz"))
+            del itk_image
+
+        if save_png and image.ndim == 3:
+            logging.info("SYNAPSE_CASE_PHASE case=%s phase=png slices=%d", case, image.shape[0])
+            for index in range(image.shape[0]):
+                for name, slice_labels in (("gt", label[index]), ("pred", prediction[index])):
+                    masks = [slice_labels == i for i in range(1, classes)]
+                    fig = overlay_masks(image[index], masks, labels=mask_labels, colors=cmap, mask_alpha=0.5)
+                    try:
+                        filename = os.path.join(test_save_path, f"{case}_{index}_{name}.png")
+                        fig.savefig(filename, bbox_inches="tight", dpi=300)
+                    finally:
+                        plt.close(fig)
     # 返回长度 C-1 的逐类指标列表，外层 test_synapse.py 再按病例求平均。
     return metric_list
 

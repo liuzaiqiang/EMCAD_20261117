@@ -118,7 +118,19 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
     return performance
 
 
-def evaluate_full_validation_metrics(args, model):
+def log_synapse_full_metrics(event, context, mean_metrics, per_class):
+    metric_names = ("dice", "hd95", "iou", "asd")
+    log_json(logging, event, {
+        **context,
+        "mean": dict(zip(metric_names, mean_metrics)),
+        "per_class": {
+            class_id: dict(zip(metric_names, values))
+            for class_id, values in enumerate(per_class, start=1)
+        },
+    })
+
+
+def evaluate_full_validation_metrics(args, model, *, epoch, rank_dice):
     """Compute test_synapse's four metrics on the existing validation split.
 
     This is model evaluation only: no backward pass, optimizer step, checkpoint
@@ -128,13 +140,19 @@ def evaluate_full_validation_metrics(args, model):
                               list_dir=args.list_dir, nclass=args.num_classes)
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
                         num_workers=min(getattr(args, "num_workers", 1), 1))
-    if not len(dataset):
+    case_count = len(dataset)
+    if not case_count:
         raise ValueError("Synapse validation list is empty")
+    run = {"epoch": epoch, "rank_dice": rank_dice, "split": "test_vol", "cases_total": case_count}
+    log_json(logging, "SYNAPSE_TOPK_FULL_START", run)
     model.eval()
     per_class_sum = np.zeros((args.num_classes - 1, 4), dtype=np.float64)
     per_case = []
     with torch.no_grad():
-        for sample in loader:
+        for case_index, sample in enumerate(loader):
+            case_name = sample["case_name"][0]
+            context = {"epoch": epoch, "case_index": case_index, "case": case_name}
+            log_json(logging, "SYNAPSE_TOPK_CASE_START", context)
             case_metrics = np.asarray(
                 val_single_volume(sample["image"], sample["label"], model,
                                   classes=args.num_classes,
@@ -143,15 +161,22 @@ def evaluate_full_validation_metrics(args, model):
                 dtype=np.float64,
             )
             per_class_sum += case_metrics
-            per_case.append({
-                "case": sample["case_name"][0],
+            case_result = {
+                "case": case_name,
                 "mean_metrics": case_metrics.mean(axis=0).tolist(),
                 "per_class": case_metrics.tolist(),
-            })
-    per_class = per_class_sum / len(dataset)
+            }
+            log_synapse_full_metrics(
+                "SYNAPSE_TOPK_CASE_RESULT", context, case_result["mean_metrics"], case_result["per_class"],
+            )
+            per_case.append(case_result)
+    per_class = per_class_sum / case_count
     overall = per_class.mean(axis=0)
     if not np.isfinite(overall).all():
         raise ValueError("Non-finite Synapse validation metrics")
+    log_synapse_full_metrics(
+        "SYNAPSE_TOPK_FULL_RESULT", run, overall.tolist(), per_class.tolist(),
+    )
     return {
         "mean_dice": float(overall[0]),
         "mean_hd95": float(overall[1]),
@@ -159,7 +184,7 @@ def evaluate_full_validation_metrics(args, model):
         "mean_asd": float(overall[3]),
         "per_class": per_class.tolist(),
         "per_case": per_case,
-        "cases": len(dataset),
+        "cases": case_count,
     }
 
 
@@ -462,7 +487,11 @@ def trainer_synapse(args, model, snapshot_path):
         if should_enter_topk(float(performance), topk_board,
                              args.synapse_topk_size, args.synapse_topk_dice_threshold):
             metrics, full_elapsed = timed_call(
-                lambda: evaluate_full_validation_metrics(args, model), device)
+                lambda: evaluate_full_validation_metrics(
+                    args, model, epoch=epoch_num + 1, rank_dice=float(performance),
+                ),
+                device,
+            )
             full_evaluation_count += 1
             full_evaluation_seconds += full_elapsed
             record_synapse_evaluation_time(
