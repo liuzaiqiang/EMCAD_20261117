@@ -14,6 +14,9 @@
 # -e 遇到未处理失败即停，-u 拒绝空未定义变量，pipefail 检查管道中每个环节的退出状态。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。

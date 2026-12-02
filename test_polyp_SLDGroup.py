@@ -24,6 +24,7 @@ import pandas as pd
 import cv2
 # argparse 定义测试命令行接口。
 import argparse
+from lib.run_logging import run_phase
 from utils.checkpoint_stats import without_profiling_stats
 # tqdm 显示批次推理进度。
 from tqdm import tqdm
@@ -312,7 +313,8 @@ if __name__ == '__main__':
     # --- Run Inference ---
     # Adjust test path to match main script behavior
     # 对指定划分执行推理并返回宏平均与逐图记录。
-    mean_dice, mean_iou, results = test(model, opt.test_path, opt.split, opt, save_base=save_base)
+    with run_phase("test", opt.dataset_name, split=opt.split, model=model):
+        mean_dice, mean_iou, results = test(model, opt.test_path, opt.split, opt, save_base=save_base)
 
     # --- Individual Excel ---
     # 将逐图字典列表转为表格，每行一张图。

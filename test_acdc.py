@@ -29,6 +29,7 @@ import numpy as np
 # torch 构建模型、选择设备并运行推理。
 import torch
 import time
+from lib.run_logging import run_phase
 from lib.test_output_paths import prepare_test_output
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 from lib.project_paths import DEFAULT_DATA_DIR
@@ -295,130 +296,131 @@ def main():
 
     # 整次测试耗时包含 DataLoader 取样、预测、指标和请求的文件导出。
     synchronize(device)
-    total_test_start = time.perf_counter()
-    # 逐病例测试；case_index 从 0 开始，tqdm 显示进度。
-    for case_index, sampled in enumerate(tqdm(loader, desc="ACDC test")):
-        # 正数 max_cases 用于只处理前 N 例。
-        if args.max_cases and case_index >= args.max_cases:
-            # 达到上限后停止。
-            break
-        synchronize(device)
-        end_to_end_start = time.perf_counter()
-        # 去掉 batch_size=1 的外层并转 NumPy，得到 [D,H,W] float 图像。
-        image = sampled["image"][0].numpy()
-        # 标签同样得到 [D,H,W]，值域 0..3。
-        label = sampled["label"][0].numpy()
-        # 取单个病例名字符串。
-        case_name = sampled["case_name"][0]
-        # 按深度把切片分批送入二维 EMCAD；纯模型前向由 predict_volume 单独计时。
-        synchronize(device)
-        prediction_start = time.perf_counter()
-        prediction = predict_volume(
-            # 已加载权重并 eval 的模型。
-            model,
-            # 三维图像。
-            image,
-            # 运行设备。
-            device=device,
-            # 网络输入切片尺寸。
-            img_size=args.img_size,
-            # 每次推理的切片数。
-            batch_size=args.inference_batch_size,
-            benchmark=benchmark,
-            # 输出 [D,H,W] int16 类别编号。
-        )
-        synchronize(device)
-        case_prediction_seconds = time.perf_counter() - prediction_start
-        benchmark.prediction_seconds += case_prediction_seconds
-        benchmark.prediction_samples += 1
-        # 对 RV/MYO/LV 分别计算 Dice、HD95、Jaccard、ASD。
-        per_class = volume_metrics(
-            # 预测类别体。
-            prediction,
-            # 真值类别体。
-            label,
-            # 总类别数 4；函数内部 range(1,4) 跳过背景。
-            num_classes=ACDC_NUM_CLASSES,
-            # 距离指标采用真实/配置体素间距。
-            voxelspacing=voxelspacing,
-            # 指标调用结束。
-        )
-        # 对三个前景类逐指标做宏平均，返回四项指标字典。
-        means = mean_metrics(per_class)
-        # 当前 CSV 行先写病例名。
-        row = {"case_name": case_name}
-        # enumerate(...,start=1) 保证 RV/MYO/LV 分别映射标签 1/2/3。
-        for class_index, class_name in enumerate(ACDC_CLASS_NAMES, start=1):
-            # 遍历四项指标。
-            for metric_name in METRIC_NAMES:
-                # 取当前类别当前指标标量。
-                value = per_class[class_index][metric_name]
-                # 写入当前病例行，例如 RV_dice。
-                row["{}_{}".format(class_name, metric_name)] = value
-                # 同时追加到跨病例逐类累计列表。
-                class_accumulator[class_index][metric_name].append(value)
-        # 把病例宏平均四项指标写到 mean_* 列。
-        for metric_name in METRIC_NAMES:
-            # 例如 mean_dice。
-            row["mean_" + metric_name] = means[metric_name]
-        # 保存当前病例完整行。
-        rows.append(row)
-        # 记录当前病例四项宏平均。
-        logging.info(
-            # 日志模板。
-            "case=%s dice=%.6f hd95=%.6f jaccard=%.6f asd=%.6f",
-            # 病例名。
-            case_name,
-            # 三类平均 Dice。
-            means["dice"],
-            # 三类平均 HD95。
-            means["hd95"],
-            # 三类平均 Jaccard。
-            means["jaccard"],
-            # 三类平均 ASD。
-            means["asd"],
-            # 日志调用结束。
-        )
-
-        # 可选保存离散预测类别体为压缩 NPZ。
-        if args.save_npz:
-            # np.savez_compressed 创建 <case>_prediction.npz，键名 prediction。
-            np.savez_compressed(
-                # 输出路径。
-                os.path.join(output_dir, case_name + "_prediction.npz"),
-                # 保存 [D,H,W] 预测数组。
-                prediction=prediction,
-                # 保存调用结束。
-            )
-        # 可选保存便于医学影像软件查看的 NIfTI 三件套。
-        if args.save_nii:
-            # 工具函数写 image、prediction、label 三个 .nii.gz。
-            save_nifti_triplet(
-                # 原图。
+    with run_phase("test", "ACDC", model=model):
+        total_test_start = time.perf_counter()
+        # 逐病例测试；case_index 从 0 开始，tqdm 显示进度。
+        for case_index, sampled in enumerate(tqdm(loader, desc="ACDC test")):
+            # 正数 max_cases 用于只处理前 N 例。
+            if args.max_cases and case_index >= args.max_cases:
+                # 达到上限后停止。
+                break
+            synchronize(device)
+            end_to_end_start = time.perf_counter()
+            # 去掉 batch_size=1 的外层并转 NumPy，得到 [D,H,W] float 图像。
+            image = sampled["image"][0].numpy()
+            # 标签同样得到 [D,H,W]，值域 0..3。
+            label = sampled["label"][0].numpy()
+            # 取单个病例名字符串。
+            case_name = sampled["case_name"][0]
+            # 按深度把切片分批送入二维 EMCAD；纯模型前向由 predict_volume 单独计时。
+            synchronize(device)
+            prediction_start = time.perf_counter()
+            prediction = predict_volume(
+                # 已加载权重并 eval 的模型。
+                model,
+                # 三维图像。
                 image,
-                # 预测。
-                prediction,
-                # 真值。
-                label,
-                # 输出目录。
-                output_dir,
-                # 病例名前缀。
-                case_name,
-                # z 方向间距。
-                args.z_spacing,
-                # 保存调用结束。
+                # 运行设备。
+                device=device,
+                # 网络输入切片尺寸。
+                img_size=args.img_size,
+                # 每次推理的切片数。
+                batch_size=args.inference_batch_size,
+                benchmark=benchmark,
+                # 输出 [D,H,W] int16 类别编号。
             )
-        synchronize(device)
-        benchmark.samples += 1
-        case_evaluation_seconds = time.perf_counter() - end_to_end_start
-        benchmark.end_to_end_seconds += case_evaluation_seconds
-        row["prediction_seconds"] = case_prediction_seconds
-        row["evaluation_seconds"] = case_evaluation_seconds
-        logging.info("ACDC_CASE_TIMING case=%s prediction_seconds=%.4f evaluation_seconds=%.4f",
-                     case_name, case_prediction_seconds, case_evaluation_seconds)
+            synchronize(device)
+            case_prediction_seconds = time.perf_counter() - prediction_start
+            benchmark.prediction_seconds += case_prediction_seconds
+            benchmark.prediction_samples += 1
+            # 对 RV/MYO/LV 分别计算 Dice、HD95、Jaccard、ASD。
+            per_class = volume_metrics(
+                # 预测类别体。
+                prediction,
+                # 真值类别体。
+                label,
+                # 总类别数 4；函数内部 range(1,4) 跳过背景。
+                num_classes=ACDC_NUM_CLASSES,
+                # 距离指标采用真实/配置体素间距。
+                voxelspacing=voxelspacing,
+                # 指标调用结束。
+            )
+            # 对三个前景类逐指标做宏平均，返回四项指标字典。
+            means = mean_metrics(per_class)
+            # 当前 CSV 行先写病例名。
+            row = {"case_name": case_name}
+            # enumerate(...,start=1) 保证 RV/MYO/LV 分别映射标签 1/2/3。
+            for class_index, class_name in enumerate(ACDC_CLASS_NAMES, start=1):
+                # 遍历四项指标。
+                for metric_name in METRIC_NAMES:
+                    # 取当前类别当前指标标量。
+                    value = per_class[class_index][metric_name]
+                    # 写入当前病例行，例如 RV_dice。
+                    row["{}_{}".format(class_name, metric_name)] = value
+                    # 同时追加到跨病例逐类累计列表。
+                    class_accumulator[class_index][metric_name].append(value)
+            # 把病例宏平均四项指标写到 mean_* 列。
+            for metric_name in METRIC_NAMES:
+                # 例如 mean_dice。
+                row["mean_" + metric_name] = means[metric_name]
+            # 保存当前病例完整行。
+            rows.append(row)
+            # 记录当前病例四项宏平均。
+            logging.info(
+                # 日志模板。
+                "case=%s dice=%.6f hd95=%.6f jaccard=%.6f asd=%.6f",
+                # 病例名。
+                case_name,
+                # 三类平均 Dice。
+                means["dice"],
+                # 三类平均 HD95。
+                means["hd95"],
+                # 三类平均 Jaccard。
+                means["jaccard"],
+                # 三类平均 ASD。
+                means["asd"],
+                # 日志调用结束。
+            )
 
-    synchronize(device)
-    total_test_seconds = time.perf_counter() - total_test_start
+            # 可选保存离散预测类别体为压缩 NPZ。
+            if args.save_npz:
+                # np.savez_compressed 创建 <case>_prediction.npz，键名 prediction。
+                np.savez_compressed(
+                    # 输出路径。
+                    os.path.join(output_dir, case_name + "_prediction.npz"),
+                    # 保存 [D,H,W] 预测数组。
+                    prediction=prediction,
+                    # 保存调用结束。
+                )
+            # 可选保存便于医学影像软件查看的 NIfTI 三件套。
+            if args.save_nii:
+                # 工具函数写 image、prediction、label 三个 .nii.gz。
+                save_nifti_triplet(
+                    # 原图。
+                    image,
+                    # 预测。
+                    prediction,
+                    # 真值。
+                    label,
+                    # 输出目录。
+                    output_dir,
+                    # 病例名前缀。
+                    case_name,
+                    # z 方向间距。
+                    args.z_spacing,
+                    # 保存调用结束。
+                )
+            synchronize(device)
+            benchmark.samples += 1
+            case_evaluation_seconds = time.perf_counter() - end_to_end_start
+            benchmark.end_to_end_seconds += case_evaluation_seconds
+            row["prediction_seconds"] = case_prediction_seconds
+            row["evaluation_seconds"] = case_evaluation_seconds
+            logging.info("ACDC_CASE_TIMING case=%s prediction_seconds=%.4f evaluation_seconds=%.4f",
+                         case_name, case_prediction_seconds, case_evaluation_seconds)
+
+        synchronize(device)
+        total_test_seconds = time.perf_counter() - total_test_start
     logging.info("ACDC_TEST_TOTAL elapsed_seconds=%.4f evaluated_cases=%d",
                  total_test_seconds, len(rows))
     evaluation_peak_memory = peak_memory_mb(device)
@@ -454,9 +456,10 @@ def main():
 
     benchmark_input = benchmark.first_forward_input
     if benchmark_input is not None:
-        benchmark.repeated_forward = benchmark_repeated_forward(
-            lambda: model_outputs(model, benchmark_input, mode="test"),
-            device, benchmark_input.shape)
+        with run_phase("benchmark", "ACDC"):
+            benchmark.repeated_forward = benchmark_repeated_forward(
+                lambda: model_outputs(model, benchmark_input, mode="test"),
+                device, benchmark_input.shape)
     # 输出结构化运行开销摘要；不参与任何指标或 checkpoint 逻辑。
     benchmark_result = benchmark.result(
         device=device,

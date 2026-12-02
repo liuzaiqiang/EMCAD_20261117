@@ -2,6 +2,9 @@
 # Bash严格模式确保参数准备和路径校验失败时不会继续启动测试。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 # 切换到脚本所在项目根，使数据、日志和PID路径可预测。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -118,6 +121,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 把实际解析后的路径写入日志；网络设置由检查点配置文件管理。
 PARAM_NAMES=(
+  MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR

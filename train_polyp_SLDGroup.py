@@ -1,3 +1,4 @@
+from lib.run_logging import run_phase
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 # ============================== 初学者阅读总览 ==============================
@@ -206,104 +207,107 @@ def test(model, path, dataset, opt):
 # 输入 train_loader、model、optimizer、当前 epoch、opt、model_name；无显式返回，
 # 通过 global 变量更新 best/test_dice_at_best_val/total_train_time/dict_plot。
 def train(train_loader, model, optimizer, epoch, opt, model_name):
+    dataset_name = os.path.basename(os.path.normpath(opt.test_path))
     # 切回训练模式。
-    model.train()
-    # 声明这些名字来自模块主流程，而不是函数局部变量。
-    global best, test_dice_at_best_val, total_train_time, dict_plot
+    with run_phase("train", dataset_name, epoch=epoch, model=model):
+        model.train()
+        # 声明这些名字来自模块主流程，而不是函数局部变量。
+        global best, test_dice_at_best_val, total_train_time, dict_plot
 
-    # 记录本 epoch 开始时间。
-    epoch_start = time.time()
-    # AvgMeter 保存 loss 序列并显示最近若干项平均。
-    loss_record = AvgMeter()
-    # 论文二分类常见的三尺度训练比例。
-    size_rates = [0.75, 1, 1.25]
-    # 每 epoch 的 DataLoader 批次数，用于进度打印。
-    total_step = len(train_loader)
+        # 记录本 epoch 开始时间。
+        epoch_start = time.time()
+        # AvgMeter 保存 loss 序列并显示最近若干项平均。
+        loss_record = AvgMeter()
+        # 论文二分类常见的三尺度训练比例。
+        size_rates = [0.75, 1, 1.25]
+        # 每 epoch 的 DataLoader 批次数，用于进度打印。
+        total_step = len(train_loader)
 
-    # 从 1 开始编号训练 batch。
-    for i, (images, gts) in enumerate(train_loader, start=1):
-        # 每个原始 batch 依次做三个尺度，每个尺度都执行一次优化器更新。
-        for rate in size_rates:
-            # 清除上一次尺度/批次梯度。
-            optimizer.zero_grad()
-            # 用旧式 Variable 包装并强制移到 CUDA；gts 转 float。
-            # 注意 images/gts 在 rate 循环内被重新赋值：第一个 0.75 尺度后变量已变成缩放后的 GPU Tensor。
-            images, gts = Variable(images).cuda(), Variable(gts).float().cuda()
+        # 从 1 开始编号训练 batch。
+        for i, (images, gts) in enumerate(train_loader, start=1):
+            # 每个原始 batch 依次做三个尺度，每个尺度都执行一次优化器更新。
+            for rate in size_rates:
+                # 清除上一次尺度/批次梯度。
+                optimizer.zero_grad()
+                # 用旧式 Variable 包装并强制移到 CUDA；gts 转 float。
+                # 注意 images/gts 在 rate 循环内被重新赋值：第一个 0.75 尺度后变量已变成缩放后的 GPU Tensor。
+                images, gts = Variable(images).cuda(), Variable(gts).float().cuda()
 
-            # 只有 rate !=1 时执行尺寸变换。
-            if rate != 1:
-                # 目标边长先乘比例，再四舍五入到最接近的 32 倍数，适配多级下采样。
-                trainsize = int(round(opt.img_size * rate / 32) * 32)
-                # 图像用双线性插值；align_corners=True 是此旧脚本的既定设置。
-                images = F.interpolate(images, size=(trainsize, trainsize), mode='bilinear', align_corners=True)
-                # 标签用最近邻，保持二值语义。
-                gts = F.interpolate(gts, size=(trainsize, trainsize), mode='nearest')
-            # 现有重赋值的直接结果：rate=1 时复用上一轮 rate=0.75 已缩放的 images/gts，
-            # 并不会自动恢复原始 opt.img_size；这里只说明真实执行顺序，不改逻辑。
+                # 只有 rate !=1 时执行尺寸变换。
+                if rate != 1:
+                    # 目标边长先乘比例，再四舍五入到最接近的 32 倍数，适配多级下采样。
+                    trainsize = int(round(opt.img_size * rate / 32) * 32)
+                    # 图像用双线性插值；align_corners=True 是此旧脚本的既定设置。
+                    images = F.interpolate(images, size=(trainsize, trainsize), mode='bilinear', align_corners=True)
+                    # 标签用最近邻，保持二值语义。
+                    gts = F.interpolate(gts, size=(trainsize, trainsize), mode='nearest')
+                # 现有重赋值的直接结果：rate=1 时复用上一轮 rate=0.75 已缩放的 images/gts，
+                # 并不会自动恢复原始 opt.img_size；这里只说明真实执行顺序，不改逻辑。
 
-            # 前向得到四级 logits 列表。
-            from lib.research_261129 import train_forward, add_auxiliary_loss
-            P, research_aux = train_forward(model, images)
-            # 兼容单输出模型，但下面固定访问 P[0]..P[3]，因此实际仍要求至少 4 个输出。
-            if not isinstance(P, list):
-                # 单 Tensor 包装成列表。
-                P = [P]
-            # 对最粗一级输出单独计算 structure loss。
-            loss_p1 = structure_loss(P[0], gts)
-            # 第二级输出损失。
-            loss_p2 = structure_loss(P[1], gts)
-            # 第三级输出损失。
-            loss_p3 = structure_loss(P[2], gts)
-            # 最终级输出损失。
-            loss_p4 = structure_loss(P[3], gts)
-            # 四个 logits 逐元素相加后再计算聚合输出损失；相加的是 logits，不是概率。
-            loss_p1234 = structure_loss(P[0] + P[1] + P[2] + P[3], gts)
+                # 前向得到四级 logits 列表。
+                from lib.research_261129 import train_forward, add_auxiliary_loss
+                P, research_aux = train_forward(model, images)
+                # 兼容单输出模型，但下面固定访问 P[0]..P[3]，因此实际仍要求至少 4 个输出。
+                if not isinstance(P, list):
+                    # 单 Tensor 包装成列表。
+                    P = [P]
+                # 对最粗一级输出单独计算 structure loss。
+                loss_p1 = structure_loss(P[0], gts)
+                # 第二级输出损失。
+                loss_p2 = structure_loss(P[1], gts)
+                # 第三级输出损失。
+                loss_p3 = structure_loss(P[2], gts)
+                # 最终级输出损失。
+                loss_p4 = structure_loss(P[3], gts)
+                # 四个 logits 逐元素相加后再计算聚合输出损失；相加的是 logits，不是概率。
+                loss_p1234 = structure_loss(P[0] + P[1] + P[2] + P[3], gts)
 
-            # 五项损失权重当前全部为 1。
-            weights = [1, 1, 1, 1, 1]
-            # 总损失为四个单头损失加一个聚合头损失；没有除以 5。
-            loss = weights[0] * loss_p1 + weights[1] * loss_p2 + weights[2] * loss_p3 + weights[3] * loss_p4 + weights[
-                4] * loss_p1234
+                # 五项损失权重当前全部为 1。
+                weights = [1, 1, 1, 1, 1]
+                # 总损失为四个单头损失加一个聚合头损失；没有除以 5。
+                loss = weights[0] * loss_p1 + weights[1] * loss_p2 + weights[2] * loss_p3 + weights[3] * loss_p4 + weights[
+                    4] * loss_p1234
 
-            # 对共享编码器、EMCAD 解码器和四个分割头反向传播。
-            loss = add_auxiliary_loss(loss, research_aux, gts)
-            loss.backward()
-            # 将每个参数梯度原地截断到 [-clip,+clip]，抑制梯度爆炸。
-            clip_gradient(optimizer, opt.clip)
-            # AdamW 更新一次；因此每个原始 batch 共更新三次。
-            optimizer.step()
+                # 对共享编码器、EMCAD 解码器和四个分割头反向传播。
+                loss = add_auxiliary_loss(loss, research_aux, gts)
+                loss.backward()
+                # 将每个参数梯度原地截断到 [-clip,+clip]，抑制梯度爆炸。
+                clip_gradient(optimizer, opt.clip)
+                # AdamW 更新一次；因此每个原始 batch 共更新三次。
+                optimizer.step()
 
-            # 只在 rate==1 分支记录 loss，避免三尺度都计入显示器。
-            if rate == 1:
-                # loss.data 是当前尺度标量 Tensor，n=opt.batchsize 用于 AvgMeter 加权统计。
-                loss_record.update(loss.data, opt.batchsize)
+                # 只在 rate==1 分支记录 loss，避免三尺度都计入显示器。
+                if rate == 1:
+                    # loss.data 是当前尺度标量 Tensor，n=opt.batchsize 用于 AvgMeter 加权统计。
+                    loss_record.update(loss.data, opt.batchsize)
 
-        # 每 100 个 batch 或最后一个 batch 打印训练状态。
-        if i % 100 == 0 or i == total_step:
-            # 显示时间、epoch、step、当前优化器学习率和 AvgMeter 最近 loss。
-            print(f'{datetime.now()} Epoch [{epoch:03d}/{opt.epoch:03d}], Step [{i:04d}/{total_step:04d}], '
-                  # 续接同一 f-string 输出。
-                  f'LR: {optimizer.param_groups[0]["lr"]:.6f}, Loss: {loss_record.show():.4f}')
+            # 每 100 个 batch 或最后一个 batch 打印训练状态。
+            if i % 100 == 0 or i == total_step:
+                # 显示时间、epoch、step、当前优化器学习率和 AvgMeter 最近 loss。
+                print(f'{datetime.now()} Epoch [{epoch:03d}/{opt.epoch:03d}], Step [{i:04d}/{total_step:04d}], '
+                      # 续接同一 f-string 输出。
+                      f'LR: {optimizer.param_groups[0]["lr"]:.6f}, Loss: {loss_record.show():.4f}')
 
-    # 累加该 epoch 训练阶段耗时；后面的验证/测试耗时不计入 total_train_time。
-    total_train_time += (time.time() - epoch_start)
+        # 累加该 epoch 训练阶段耗时；后面的验证/测试耗时不计入 total_train_time。
+        total_train_time += (time.time() - epoch_start)
 
-    # Save Last
-    # 当前 run 的权重目录。
-    save_path = opt.train_save
-    # 确保目录存在。
-    os.makedirs(save_path, exist_ok=True)
-    # 中间 checkpoint 已停用，保留原调用便于审核。
-    # 每 epoch 覆盖 <model_name>-last.pth；只保存模型 state_dict。
-    # torch.save(without_profiling_stats(model.state_dict()), os.path.join(save_path, f"{model_name}-last.pth"))
+        # Save Last
+        # 当前 run 的权重目录。
+        save_path = opt.train_save
+        # 确保目录存在。
+        os.makedirs(save_path, exist_ok=True)
+        # 中间 checkpoint 已停用，保留原调用便于审核。
+        # 每 epoch 覆盖 <model_name>-last.pth；只保存模型 state_dict。
+        # torch.save(without_profiling_stats(model.state_dict()), os.path.join(save_path, f"{model_name}-last.pth"))
 
-    # Validation and Testing
-    # 保存本 epoch 两个划分的 Dice。
-    epoch_results = {}
+        # Validation and Testing
+        # 保存本 epoch 两个划分的 Dice。
+        epoch_results = {}
     # 当前顺序先 test 后 val；两者都在每个 epoch 查看。
     for ds in ['test', 'val']:
         # 对指定划分计算宏平均 Dice/IoU。
-        d_dice, d_iou, _ = test(model, opt.test_path, ds, opt)
+        with run_phase("validate" if ds == "val" else "test", dataset_name, epoch=epoch, split=ds, model=model):
+            d_dice, d_iou, _ = test(model, opt.test_path, ds, opt)
         # 仅保存 Dice 供后面选择/记录。
         epoch_results[ds] = d_dice
         # 写入 run 日志。

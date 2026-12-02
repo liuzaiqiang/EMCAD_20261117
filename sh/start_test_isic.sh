@@ -2,6 +2,9 @@
 # Bash严格模式防止缺参数、坏路径或失败管道被静默忽略。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 # 获取项目根绝对路径并切换过去，统一相对路径解析。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -130,6 +133,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
 PARAM_NAMES=(
+  MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR

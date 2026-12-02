@@ -2,6 +2,9 @@
 # Bash严格模式：测试准备阶段出现失败、未定义变量或失败管道时立即退出。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -90,6 +93,7 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
+  MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR

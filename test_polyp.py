@@ -16,6 +16,7 @@ from pathlib import Path
 
 # torch 仅用于版本/CUDA 环境记录；模型推理封装在 utils.polyp_utils 中。
 import torch
+from lib.run_logging import run_phase
 from lib.benchmarking import (InferenceBenchmark, benchmark_repeated_forward,
                               log_environment, log_json, reset_peak_memory,
                               peak_memory_mb, synchronize)
@@ -594,47 +595,49 @@ def main():
 
     # 对整个 loader 做逐图评估，并可选保存掩膜/概率图。
     synchronize(device)
-    total_test_start = time.perf_counter()
-    rows, mean_row, std_row = evaluate_loader(
-        # 已加载权重的模型。
-        model=model,
-        # 评估 DataLoader。
-        loader=loader,
-        # CPU 或 CUDA。
-        device=device,
-        # 二值化阈值；evaluate_loader 会先逐图 min-max 归一化概率。
-        threshold=args.threshold,
-        # 0 表示全部图像，否则只处理前 N 张。
-        max_cases=args.max_cases,
-        # --no_save_predictions 时传 None，阻止逐图文件写入。
-        output_dir=(
-            # 条件表达式真分支。
-            None
-            # 用户要求不保存预测时使用 None。
-            if args.no_save_predictions
-            # 否则写到评估输出目录。
-            else output_dir
-        ),
-        # 是否额外写概率可视化图。
-        save_probabilities=args.save_probabilities,
-        # 计算 HD95/ASSD 表面距离；其单位是原图像素。
-        compute_surface=True,
-        # tqdm 进度条标题。
-        # 使用实际数据集名称显示进度，Cell 通过通用入口评估时不会误标成 Polyp。
-        description="{} {}".format(args.dataset_name, args.split),
-        benchmark=benchmark,
-    )
-    synchronize(device)
-    total_test_seconds = time.perf_counter() - total_test_start
+    with run_phase("test", args.dataset_name, split=args.split, model=model):
+        total_test_start = time.perf_counter()
+        rows, mean_row, std_row = evaluate_loader(
+            # 已加载权重的模型。
+            model=model,
+            # 评估 DataLoader。
+            loader=loader,
+            # CPU 或 CUDA。
+            device=device,
+            # 二值化阈值；evaluate_loader 会先逐图 min-max 归一化概率。
+            threshold=args.threshold,
+            # 0 表示全部图像，否则只处理前 N 张。
+            max_cases=args.max_cases,
+            # --no_save_predictions 时传 None，阻止逐图文件写入。
+            output_dir=(
+                # 条件表达式真分支。
+                None
+                # 用户要求不保存预测时使用 None。
+                if args.no_save_predictions
+                # 否则写到评估输出目录。
+                else output_dir
+            ),
+            # 是否额外写概率可视化图。
+            save_probabilities=args.save_probabilities,
+            # 计算 HD95/ASSD 表面距离；其单位是原图像素。
+            compute_surface=True,
+            # tqdm 进度条标题。
+            # 使用实际数据集名称显示进度，Cell 通过通用入口评估时不会误标成 Polyp。
+            description="{} {}".format(args.dataset_name, args.split),
+            benchmark=benchmark,
+        )
+        synchronize(device)
+        total_test_seconds = time.perf_counter() - total_test_start
     logging.info("%s_TEST_TOTAL elapsed_seconds=%.4f evaluated_images=%d",
                  args.dataset_name, total_test_seconds, len(rows))
     evaluation_peak_memory = peak_memory_mb(device)
 
     benchmark_input = benchmark.first_forward_input
     if benchmark_input is not None:
-        benchmark.repeated_forward = benchmark_repeated_forward(
-            lambda: model_outputs(model, benchmark_input, mode="test"),
-            device, benchmark_input.shape)
+        with run_phase("benchmark", args.dataset_name, split=args.split):
+            benchmark.repeated_forward = benchmark_repeated_forward(
+                lambda: model_outputs(model, benchmark_input, mode="test"),
+                device, benchmark_input.shape)
     # 这里统计的是完整评估循环的峰值；它包含模型、输入、临时张量以及 CUDA 工作区。
     benchmark_result = benchmark.result(
         device=device,

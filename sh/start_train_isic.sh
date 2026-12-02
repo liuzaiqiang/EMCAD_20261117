@@ -2,6 +2,9 @@
 # Bash严格模式让路径检查、环境激活或后台命令准备失败时立即退出。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
@@ -186,6 +189,7 @@ LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchS
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
+  MODEL_TRACE
   DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES

@@ -1,3 +1,4 @@
+from lib.run_logging import run_phase
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 # ============================== 初学者阅读总览 ==============================
@@ -429,82 +430,83 @@ def main():
     # epoch 使用零基索引 0..max_epochs-1；日志和文件名通常再加 1 显示人类轮次。
     for epoch in range(args.max_epochs):
         # 每轮开头切回 train 模式；这也修复上一轮 validate 留下的 eval 状态。
-        model.train()
-        # 收集本 epoch 每个已处理 batch 的标量 loss，用于计算 epoch 均值。
-        epoch_losses = []
-        # 创建批次进度条，显示当前人类轮次 epoch+1/max_epochs。
-        progress = tqdm(trainloader, desc="epoch {}/{}".format(epoch + 1, args.max_epochs))
-        # 逐批读取字典；sampled['image']=[B,1,H,W]，sampled['label']=[B,H,W]。
-        for batch_index, sampled in enumerate(progress):
-            # smoke test 上限：正数 N 表示仅处理索引 0..N-1 的 N 个 batch。
-            if args.max_train_batches and batch_index >= args.max_train_batches:
-                # 达到限制后提前结束当前 epoch。
-                break
-            # 图像移动到设备并强制 float32；形状通常 [B,1,224,224]。
-            images = sampled["image"].to(device=device, dtype=torch.float32)
-            # 标签移动到设备并强制 int64，供 CrossEntropy 和 one_hot 使用；形状 [B,224,224]。
-            labels = sampled["label"].to(device=device, dtype=torch.long)
-            # set_to_none=True 释放/置空旧梯度，通常比逐元素清零更省内存。
-            optimizer.zero_grad(set_to_none=True)
-            # 进入自动混合精度上下文；scaler 未启用时等同普通前向。
-            with autocast(enabled=scaler.is_enabled()):
-                # EMCAD 训练前向并统一转成 list；典型 4 个输出均为 [B,4,224,224] logits。
-                from lib.research_261129 import train_forward, add_auxiliary_loss
-                outputs, research_aux = train_forward(model, images)
-                # 按监督策略组合输出，每组计算 0.3*CE+0.7*Dice，再把所有组相加。
-                loss = supervised_loss(
-                    # 四级 logits 列表。
-                    outputs,
-                    # 整数像素标签。
-                    labels,
-                    # mutation/deep_supervision/last_layer。
-                    supervision=args.supervision,
-                    # 已构造的交叉熵对象。
-                    ce_loss=ce_loss,
-                    # 已构造的 4 类 DiceLoss 对象。
-                    dice_loss=dice_loss,
-                    # 损失调用结束，loss 为带梯度的标量 Tensor。
-                )
-            # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
-            loss = add_auxiliary_loss(loss, research_aux, labels)
-            scaler.scale(loss).backward()
-            # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。
-            scaler.step(optimizer)
-            # 根据本步是否溢出动态调整下一步缩放因子。
-            scaler.update()
-            if not train_memory_logged:
-                synchronize(device)
-                log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
-                    "measurement_policy": "peak after first complete forward/backward/optimizer step",
-                    "batch_size": args.batch_size,
-                    "input_size": args.img_size,
-                    "amp": bool(args.amp),
-                    "optimizer": "AdamW",
-                    "environment": train_environment,
-                    **peak_memory_mb(device),
-                })
-                train_memory_logged = True
-            # 一个训练 batch 完成后全局步数加 1。
-            global_step += 1
-            # loss.item() 把 GPU 标量同步取回 Python，并追加到本 epoch 列表。
-            epoch_losses.append(float(loss.item()))
-            # 记录逐步训练损失。
-            writer.add_scalar("train/loss", loss.item(), global_step)
-            # 记录常数基础学习率；代码没有 scheduler。
-            writer.add_scalar("train/lr", args.base_lr, global_step)
-            # 在 tqdm 尾部显示当前 batch loss，保留 4 位小数。
-            progress.set_postfix(loss="{:.4f}".format(loss.item()))
+        with run_phase("train", "ACDC", epoch=epoch + 1, model=model):
+            model.train()
+            # 收集本 epoch 每个已处理 batch 的标量 loss，用于计算 epoch 均值。
+            epoch_losses = []
+            # 创建批次进度条，显示当前人类轮次 epoch+1/max_epochs。
+            progress = tqdm(trainloader, desc="epoch {}/{}".format(epoch + 1, args.max_epochs))
+            # 逐批读取字典；sampled['image']=[B,1,H,W]，sampled['label']=[B,H,W]。
+            for batch_index, sampled in enumerate(progress):
+                # smoke test 上限：正数 N 表示仅处理索引 0..N-1 的 N 个 batch。
+                if args.max_train_batches and batch_index >= args.max_train_batches:
+                    # 达到限制后提前结束当前 epoch。
+                    break
+                # 图像移动到设备并强制 float32；形状通常 [B,1,224,224]。
+                images = sampled["image"].to(device=device, dtype=torch.float32)
+                # 标签移动到设备并强制 int64，供 CrossEntropy 和 one_hot 使用；形状 [B,224,224]。
+                labels = sampled["label"].to(device=device, dtype=torch.long)
+                # set_to_none=True 释放/置空旧梯度，通常比逐元素清零更省内存。
+                optimizer.zero_grad(set_to_none=True)
+                # 进入自动混合精度上下文；scaler 未启用时等同普通前向。
+                with autocast(enabled=scaler.is_enabled()):
+                    # EMCAD 训练前向并统一转成 list；典型 4 个输出均为 [B,4,224,224] logits。
+                    from lib.research_261129 import train_forward, add_auxiliary_loss
+                    outputs, research_aux = train_forward(model, images)
+                    # 按监督策略组合输出，每组计算 0.3*CE+0.7*Dice，再把所有组相加。
+                    loss = supervised_loss(
+                        # 四级 logits 列表。
+                        outputs,
+                        # 整数像素标签。
+                        labels,
+                        # mutation/deep_supervision/last_layer。
+                        supervision=args.supervision,
+                        # 已构造的交叉熵对象。
+                        ce_loss=ce_loss,
+                        # 已构造的 4 类 DiceLoss 对象。
+                        dice_loss=dice_loss,
+                        # 损失调用结束，loss 为带梯度的标量 Tensor。
+                    )
+                # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
+                loss = add_auxiliary_loss(loss, research_aux, labels)
+                scaler.scale(loss).backward()
+                # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。
+                scaler.step(optimizer)
+                # 根据本步是否溢出动态调整下一步缩放因子。
+                scaler.update()
+                if not train_memory_logged:
+                    synchronize(device)
+                    log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
+                        "measurement_policy": "peak after first complete forward/backward/optimizer step",
+                        "batch_size": args.batch_size,
+                        "input_size": args.img_size,
+                        "amp": bool(args.amp),
+                        "optimizer": "AdamW",
+                        "environment": train_environment,
+                        **peak_memory_mb(device),
+                    })
+                    train_memory_logged = True
+                # 一个训练 batch 完成后全局步数加 1。
+                global_step += 1
+                # loss.item() 把 GPU 标量同步取回 Python，并追加到本 epoch 列表。
+                epoch_losses.append(float(loss.item()))
+                # 记录逐步训练损失。
+                writer.add_scalar("train/loss", loss.item(), global_step)
+                # 记录常数基础学习率；代码没有 scheduler。
+                writer.add_scalar("train/lr", args.base_lr, global_step)
+                # 在 tqdm 尾部显示当前 batch loss，保留 4 位小数。
+                progress.set_postfix(loss="{:.4f}".format(loss.item()))
 
-        # 如果数据集为空或 max_train_batches 配置使一批都未处理，则拒绝继续保存无效模型。
-        if not epoch_losses:
-            # 明确抛错定位训练数据/调试参数问题。
-            raise RuntimeError("No ACDC training batches were processed")
-        # 计算本 epoch 所有已处理 batch 的算术平均 loss。
-        mean_loss = float(np.mean(epoch_losses))
-        # 写入文本日志，epoch+1 使用一基轮次。
-        logging.info("epoch=%d train_loss=%.6f", epoch + 1, mean_loss)
-        # 写入 TensorBoard epoch 级 loss 曲线。
-        writer.add_scalar("train/epoch_loss", mean_loss, epoch + 1)
+            # 如果数据集为空或 max_train_batches 配置使一批都未处理，则拒绝继续保存无效模型。
+            if not epoch_losses:
+                # 明确抛错定位训练数据/调试参数问题。
+                raise RuntimeError("No ACDC training batches were processed")
+            # 计算本 epoch 所有已处理 batch 的算术平均 loss。
+            mean_loss = float(np.mean(epoch_losses))
+            # 写入文本日志，epoch+1 使用一基轮次。
+            logging.info("epoch=%d train_loss=%.6f", epoch + 1, mean_loss)
+            # 写入 TensorBoard epoch 级 loss 曲线。
+            writer.add_scalar("train/epoch_loss", mean_loss, epoch + 1)
         # 每轮 last.pth 保存已停用，保留原调用便于审核。
         # 每轮覆盖 last.pth，始终代表最新完成 epoch 的裸模型参数。
         # save_state_dict(model, os.path.join(snapshot_path, "last.pth"))
@@ -512,19 +514,20 @@ def main():
         # 达到验证间隔或最后一轮时执行完整病例验证。
         if (epoch + 1) % args.validate_every == 0 or epoch + 1 == args.max_epochs:
             # validate 返回病例宏平均后的总体 mean Dice，并把每病例明细追加到 CSV。
-            mean_dice = validate(args, model, device, valid_csv, epoch + 1)
-            # 记录验证指标。
-            logging.info("epoch=%d validation_mean_dice=%.6f", epoch + 1, mean_dice)
-            # 写入 TensorBoard 验证曲线。
-            writer.add_scalar("valid/mean_dice", mean_dice, epoch + 1)
-            # 当前结果大于或等于历史最好时更新；相等也会覆盖 best.pth。
-            if mean_dice >= best_dice:
-                # 更新内存中的最好分数。
-                best_dice = mean_dice
-                # 保存不带 module. 前缀的模型 state_dict，便于单卡测试加载。
-                save_state_dict(model, os.path.join(snapshot_path, "best.pth"))
-                # 记录本次最优保存事件。
-                logging.info("saved best.pth validation_mean_dice=%.6f", best_dice)
+            with run_phase("validate", "ACDC", epoch=epoch + 1, model=model):
+                mean_dice = validate(args, model, device, valid_csv, epoch + 1)
+                # 记录验证指标。
+                logging.info("epoch=%d validation_mean_dice=%.6f", epoch + 1, mean_dice)
+                # 写入 TensorBoard 验证曲线。
+                writer.add_scalar("valid/mean_dice", mean_dice, epoch + 1)
+                # 当前结果大于或等于历史最好时更新；相等也会覆盖 best.pth。
+                if mean_dice >= best_dice:
+                    # 更新内存中的最好分数。
+                    best_dice = mean_dice
+                    # 保存不带 module. 前缀的模型 state_dict，便于单卡测试加载。
+                    save_state_dict(model, os.path.join(snapshot_path, "best.pth"))
+                    # 记录本次最优保存事件。
+                    logging.info("saved best.pth validation_mean_dice=%.6f", best_dice)
 
         # 中间 epoch_N.pth 保存已停用，保留原代码便于审核。
         # 到达定期保存间隔或最后一轮时创建不会被覆盖的 epoch_N.pth。

@@ -2,6 +2,9 @@
 # 使用Bash严格模式；任一未处理错误、未定义变量或失败管道都会终止启动，避免后台任务带错参数运行。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-1}"
+
 
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
@@ -212,6 +215,7 @@ LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchS
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
+  MODEL_TRACE
   DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES

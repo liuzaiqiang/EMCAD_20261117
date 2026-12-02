@@ -11,6 +11,9 @@
 # 严格模式让缺失检查点、错误数据路径或非法参数在进入后台前就明确失败。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 # 从本文件位置推导项目根，使相对数据和脚本路径不受启动目录影响。
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

@@ -10,6 +10,7 @@
 
 # argparse 解析测试路径、网络结构和保存选项。
 import argparse
+from lib.run_logging import run_phase
 from utils.checkpoint_stats import without_profiling_stats
 from lib.test_output_paths import prepare_test_output
 # json 用来读取训练 checkpoint 同目录中的 config.json，自动复用训练时的结构和推理尺寸。
@@ -376,18 +377,20 @@ if __name__ == "__main__":
     args.benchmark = InferenceBenchmark()
     reset_peak_memory(next(model.parameters()).device)
     benchmark_env = log_environment(logging, next(model.parameters()).device)
-    _, total_test_seconds = timed_call(
-        lambda: inference(args, model, test_save_path),
-        next(model.parameters()).device,
-    )
+    with run_phase("test", args.dataset, split="test_vol", model=model):
+        _, total_test_seconds = timed_call(
+            lambda: inference(args, model, test_save_path),
+            next(model.parameters()).device,
+        )
     logging.info("SYNAPSE_TEST_TOTAL elapsed_seconds=%.4f checkpoint=%s",
                  total_test_seconds, snapshot)
     evaluation_peak_memory = peak_memory_mb(next(model.parameters()).device)
     benchmark_input = args.benchmark.first_forward_input
     if benchmark_input is not None:
-        args.benchmark.repeated_forward = benchmark_repeated_forward(
-            lambda: model(benchmark_input), benchmark_input.device,
-            benchmark_input.shape)
+        with run_phase("benchmark", args.dataset, split="test_vol"):
+            args.benchmark.repeated_forward = benchmark_repeated_forward(
+                lambda: model(benchmark_input), benchmark_input.device,
+                benchmark_input.shape)
     benchmark_result = args.benchmark.result(
         device=next(model.parameters()).device,
         warmup=0,

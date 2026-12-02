@@ -36,6 +36,7 @@ import torch.nn as nn
 import torch.optim as optim
 # SummaryWriter 将标量写成 TensorBoard 可读取的事件文件。
 from tensorboardX import SummaryWriter
+from lib.run_logging import run_phase
 from lib.benchmarking import log_environment, log_json, peak_memory_mb, reset_peak_memory, synchronize, timed_call
 # CrossEntropyLoss 对每个像素执行 9 类分类，输入 logits、目标为整数类别编号。
 from torch.nn.modules.loss import CrossEntropyLoss
@@ -333,147 +334,149 @@ def trainer_synapse(args, model, snapshot_path):
     # 外层循环遍历 epoch_num=0..max_epoch-1。
     for epoch_num in iterator:
         # 每个 epoch 开始前确保模型处于训练模式  2026-08-31 16:45新增
-        model.train()
-        # 内层循环逐批读取字典；i_batch 是当前 epoch 内的 batch 序号。
-        for i_batch, sampled_batch in enumerate(trainloader):
-            # DataLoader 堆叠后，image_batch 通常 [B,1,224,224]，label_batch 通常 [B,224,224]。
-            image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
-            # 将图像和标签移到默认 GPU
-            # squeeze(1)只在标签含冗余通道维[B,1,H,W] 时移除它。
-            # CrossEntropyLoss 最终要求标签形状 [B,H,W]，每个值是 0.......8的类别索引。
-            image_batch, label_batch = image_batch.cuda(), label_batch.squeeze(1).cuda()
-            # 训练模式前向：EMCADNet 返回由粗到细的四个全分辨率 logits，均为 [B,9,224,224]。
-            # 论文第 3.2/3.3 节把它们记作多阶段分割输出；这里变量名P表示 prediction list。
-            # 注意，mode='train' 只是你这个 EMCAD forward() 的参数，不能替代 PyTorch 的 model.train()。真正决定 BatchNorm、Dropout 是否处于训练状态的是模型的 training 属性。
-            from lib.research_261129 import train_forward, add_auxiliary_loss
-            P, research_aux = train_forward(model, image_batch)
-            # 兼容只返回单张量的其他模型：统一包装为列表，后续监督代码只处理 list。
-            # 如果模型只返回一个 Tensor，就把它包装为只有一个元素的列表。这样后面统一使用 P[index]，不用为单输出模型和多输出模型各写一套逻辑。
-            if not isinstance(P, list):
-                # 单输出模型经包装后 len(P)=1。
-                P = [P]
-            # 监督组合只需根据输出个数计算一次；ss 之后在后续所有 batch/epoch 中复用。
-            # 只在第 0 个 epoch 的第 0 个 batch 执行一次。输出数量和监督模式不会在训练中途改变，因此 ss 只需初始化一次，后面 batch 复用。
-            if epoch_num == 0 and i_batch == 0:
-                # 对当前 EMCADNet，n_outs=4。
-                n_outs = len(P)
-                # 生成 [0,1,2,3]，分别索引 p4、p3、p2、p1 四级输出。
-                out_idxs = list(np.arange(n_outs))
-                # mutation 使用幂集监督：4 个输出共有 2^4=16 个子集，空集稍后跳过，实际 15 组。
-                if args.supervision == 'mutation':
-                    # powerset 返回各类输出索引组合；每组 logits 在通道与空间位置上逐元素相加。
-                     # powerset([0,1,2,3]) 生成所有子集：
-                    # [], [0], [1], [2], [3],
-                    # [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3],
-                    # [0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3],
-                    # [0, 1, 2, 3]
-                    ss = [x for x in powerset(out_idxs)]
-                # deep_supervision 只对每个输出单独计算，共 4 组，不计算输出和的组合。
-                elif args.supervision == 'deep_supervision':
-                    # 结果为 [[0],[1],[2],[3]]。 四个输出各自单独计算一次损失，不计算输出之间的组合。
-                    ss = [[x] for x in out_idxs]
-                # 任何其他字符串（通常 last_layer）只监督列表最后一个输出。
-                else:
-                    # Python 索引 -1 指向 P[-1]，即最终/最高分辨率分割头 p1。
-                    # 这就是只监督最终输出的 last_layer 模式。
-                    ss = [[-1]] 
-                # 打印监督组合，便于确认本次实验究竟累加了多少项损失。
-                print("深监督组合：",ss)
-            # 当前 batch 的总损失从 0 开始；首次加 Tensor 后自动变为带梯度的标量 Tensor。
-            loss = 0.0
-            # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
-            w_ce, w_dice = 0.3, 0.7
-            # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
-            for s in ss:
-                # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
-                iout = 0.0
-                # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
-                if (s == []):
-                    # continue 只跳过当前 s，不跳过整个 batch。
-                    continue
-                # 把该组合中指定的预测头逐元素求和；这里相加的是 logits，不是 softmax 概率。
-                for idx in range(len(s)):
-                    # s[idx]是P的索引；各输出已上采样到相同 [B,9,H,W]，因此可以直接相加。
-                    iout += P[s[idx]] 
+        with run_phase("train", args.dataset, epoch=epoch_num + 1, model=model):
+            model.train()
+            # 内层循环逐批读取字典；i_batch 是当前 epoch 内的 batch 序号。
+            for i_batch, sampled_batch in enumerate(trainloader):
+                # DataLoader 堆叠后，image_batch 通常 [B,1,224,224]，label_batch 通常 [B,224,224]。
+                image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
+                # 将图像和标签移到默认 GPU
+                # squeeze(1)只在标签含冗余通道维[B,1,H,W] 时移除它。
+                # CrossEntropyLoss 最终要求标签形状 [B,H,W]，每个值是 0.......8的类别索引。
+                image_batch, label_batch = image_batch.cuda(), label_batch.squeeze(1).cuda()
+                # 训练模式前向：EMCADNet 返回由粗到细的四个全分辨率 logits，均为 [B,9,224,224]。
+                # 论文第 3.2/3.3 节把它们记作多阶段分割输出；这里变量名P表示 prediction list。
+                # 注意，mode='train' 只是你这个 EMCAD forward() 的参数，不能替代 PyTorch 的 model.train()。真正决定 BatchNorm、Dropout 是否处于训练状态的是模型的 training 属性。
+                from lib.research_261129 import train_forward, add_auxiliary_loss
+                P, research_aux = train_forward(model, image_batch)
+                # 兼容只返回单张量的其他模型：统一包装为列表，后续监督代码只处理 list。
+                # 如果模型只返回一个 Tensor，就把它包装为只有一个元素的列表。这样后面统一使用 P[index]，不用为单输出模型和多输出模型各写一套逻辑。
+                if not isinstance(P, list):
+                    # 单输出模型经包装后 len(P)=1。
+                    P = [P]
+                # 监督组合只需根据输出个数计算一次；ss 之后在后续所有 batch/epoch 中复用。
+                # 只在第 0 个 epoch 的第 0 个 batch 执行一次。输出数量和监督模式不会在训练中途改变，因此 ss 只需初始化一次，后面 batch 复用。
+                if epoch_num == 0 and i_batch == 0:
+                    # 对当前 EMCADNet，n_outs=4。
+                    n_outs = len(P)
+                    # 生成 [0,1,2,3]，分别索引 p4、p3、p2、p1 四级输出。
+                    out_idxs = list(np.arange(n_outs))
+                    # mutation 使用幂集监督：4 个输出共有 2^4=16 个子集，空集稍后跳过，实际 15 组。
+                    if args.supervision == 'mutation':
+                        # powerset 返回各类输出索引组合；每组 logits 在通道与空间位置上逐元素相加。
+                         # powerset([0,1,2,3]) 生成所有子集：
+                        # [], [0], [1], [2], [3],
+                        # [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3],
+                        # [0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3],
+                        # [0, 1, 2, 3]
+                        ss = [x for x in powerset(out_idxs)]
+                    # deep_supervision 只对每个输出单独计算，共 4 组，不计算输出和的组合。
+                    elif args.supervision == 'deep_supervision':
+                        # 结果为 [[0],[1],[2],[3]]。 四个输出各自单独计算一次损失，不计算输出之间的组合。
+                        ss = [[x] for x in out_idxs]
+                    # 任何其他字符串（通常 last_layer）只监督列表最后一个输出。
+                    else:
+                        # Python 索引 -1 指向 P[-1]，即最终/最高分辨率分割头 p1。
+                        # 这就是只监督最终输出的 last_layer 模式。
+                        ss = [[-1]]
+                    # 打印监督组合，便于确认本次实验究竟累加了多少项损失。
+                    print("深监督组合：",ss)
+                # 当前 batch 的总损失从 0 开始；首次加 Tensor 后自动变为带梯度的标量 Tensor。
+                loss = 0.0
+                # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
+                w_ce, w_dice = 0.3, 0.7
+                # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
+                for s in ss:
+                    # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
+                    iout = 0.0
+                    # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
+                    if (s == []):
+                        # continue 只跳过当前 s，不跳过整个 batch。
+                        continue
+                    # 把该组合中指定的预测头逐元素求和；这里相加的是 logits，不是 softmax 概率。
+                    for idx in range(len(s)):
+                        # s[idx]是P的索引；各输出已上采样到相同 [B,9,H,W]，因此可以直接相加。
+                        iout += P[s[idx]]
 
-                # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
-                # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
-                loss_ce = ce_loss(iout, label_batch[:].long())
-                # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
-                loss_dice = dice_loss(iout, label_batch, softmax=True)
-                # 把该组合的加权损失累加到总损失；没有再除以组合数。
-                # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
-                loss += (w_ce * loss_ce + w_dice * loss_dice)
+                    # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
+                    # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
+                    loss_ce = ce_loss(iout, label_batch[:].long())
+                    # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
+                    loss_dice = dice_loss(iout, label_batch, softmax=True)
+                    # 把该组合的加权损失累加到总损失；没有再除以组合数。
+                    # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
+                    loss += (w_ce * loss_ce + w_dice * loss_dice)
 
-            # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
-            loss = add_auxiliary_loss(loss, research_aux, label_batch)
-            optimizer.zero_grad()
-            # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
-            loss.backward()
-            # AdamW 根据当前梯度、学习率和权重衰减更新一次全部可训练参数。
-            optimizer.step()
-            if not train_memory_logged:
-                synchronize(torch.device("cuda"))
-                log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
-                    "measurement_policy": "peak after first complete forward/backward/optimizer step",
-                    "batch_size": args.batch_size,
-                    "input_size": args.img_size,
-                    "amp": False,
-                    "optimizer": "AdamW",
-                    "environment": train_environment,
-                    **peak_memory_mb(torch.device("cuda")),
-                })
-                train_memory_logged = True
-            # 因此 mutation 不是“多打印几个损失”，而是确实改变了梯度。四个输出头以及它们之前共享的 decoder、encoder 都会受到这些监督路径影响。
+                # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                loss = add_auxiliary_loss(loss, research_aux, label_batch)
+                optimizer.zero_grad()
+                # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
+                loss.backward()
+                # AdamW 根据当前梯度、学习率和权重衰减更新一次全部可训练参数。
+                optimizer.step()
+                if not train_memory_logged:
+                    synchronize(torch.device("cuda"))
+                    log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
+                        "measurement_policy": "peak after first complete forward/backward/optimizer step",
+                        "batch_size": args.batch_size,
+                        "input_size": args.img_size,
+                        "amp": False,
+                        "optimizer": "AdamW",
+                        "environment": train_environment,
+                        **peak_memory_mb(torch.device("cuda")),
+                    })
+                    train_memory_logged = True
+                # 因此 mutation 不是“多打印几个损失”，而是确实改变了梯度。四个输出头以及它们之前共享的 decoder、encoder 都会受到这些监督路径影响。
 
-            """
+                """
             P 是概率吗？不是。它是 logits。概率只在 CE 内部或 DiceLoss 的 softmax=True 分支中产生。
             四个输出代表四个类别吗？不是。它们代表四个解码阶段；每个输出内部都有 9 个类别通道。
             为什么 loss 可能很大？因为一个 batch 中可能累加 15 组损失，尤其 mutation 的数值尺度天然较大。
             为什么 Dice 要 one-hot？CE 使用类别索引图；Dice 要逐类别比较预测概率图和目标掩膜，所以需要把标签变成 [B,9,H,W]。
             核心思想是：模型产生多个尺度的分割 logits，训练器按监督策略选择单个输出或输出组合，用 CE 和 Dice 共同约束，再把所有监督路径的损失交给反向传播。
             """
-            # 原作者保留的多项式学习率衰减公式
-            # lr_ = base_lr * (1.0 - iter_num / max_iterations) ** 0.9 # we did not use this
+                # 原作者保留的多项式学习率衰减公式
+                # lr_ = base_lr * (1.0 - iter_num / max_iterations) ** 0.9 # we did not use this
 
-            # 当前学习率始终等于 base_lr，即 constant learning rate。
-            lr_ = base_lr
-            # 遍历优化器参数组；当前通常只有一个组。
-            for param_group in optimizer.param_groups:
-                # 把组学习率写回常数；因创建 AdamW 时已是 base_lr，这里主要用于明确策略。
-                param_group['lr'] = lr_
+                # 当前学习率始终等于 base_lr，即 constant learning rate。
+                lr_ = base_lr
+                # 遍历优化器参数组；当前通常只有一个组。
+                for param_group in optimizer.param_groups:
+                    # 把组学习率写回常数；因创建 AdamW 时已是 base_lr，这里主要用于明确策略。
+                    param_group['lr'] = lr_
 
-            # 一个 batch 更新完成后，全局 step 加 1。
-            iter_num = iter_num + 1
-            # 将本step学习率写入 TensorBoard 的 info/lr 曲线。
-            writer.add_scalar('info/lr', lr_, iter_num)
-            # 将包含所有监督组合之和的总损失写入 info/total_loss。
-            writer.add_scalar('info/total_loss', loss, iter_num)
-            # 每 50个全局 step 打印一次细粒度训练日志。
-            if iter_num % 50 == 0:
-                # loss.item() 把单元素 GPU Tensor 同步取回为 Python 数值用于格式化。
-                logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (
-                    iter_num, epoch_num, loss.item(), lr_))
+                # 一个 batch 更新完成后，全局 step 加 1。
+                iter_num = iter_num + 1
+                # 将本step学习率写入 TensorBoard 的 info/lr 曲线。
+                writer.add_scalar('info/lr', lr_, iter_num)
+                # 将包含所有监督组合之和的总损失写入 info/total_loss。
+                writer.add_scalar('info/total_loss', loss, iter_num)
+                # 每 50个全局 step 打印一次细粒度训练日志。
+                if iter_num % 50 == 0:
+                    # loss.item() 把单元素 GPU Tensor 同步取回为 Python 数值用于格式化。
+                    logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (
+                        iter_num, epoch_num, loss.item(), lr_))
 
-        # 一个 epoch 结束后记录最后一个 batch 的 loss；它不是该 epoch 所有 batch 的平均值。
-        # 它在一个 epoch 的所有训练批次都完成后才执行。
-        # 记录对象：代码直接使用了 loss.item() 和 lr_，而没有对整个 epoch 的损失进行累加或求平均。因此，它记录的是当前 epoch 中最后一个批次的损失值和学习率，而非该 epoch 的平均损失。
-        # 这段代码则确保无论 epoch 内包含多少个批次，每个 epoch 结束时都会有一行固定的记录，方便按 epoch 维度快速追踪训练状态。
+            # 一个 epoch 结束后记录最后一个 batch 的 loss；它不是该 epoch 所有 batch 的平均值。
+            # 它在一个 epoch 的所有训练批次都完成后才执行。
+            # 记录对象：代码直接使用了 loss.item() 和 lr_，而没有对整个 epoch 的损失进行累加或求平均。因此，它记录的是当前 epoch 中最后一个批次的损失值和学习率，而非该 epoch 的平均损失。
+            # 这段代码则确保无论 epoch 内包含多少个批次，每个 epoch 结束时都会有一行固定的记录，方便按 epoch 维度快速追踪训练状态。
 
-        logging.info('iteration %d, epoch %d : loss : %f, lr: %f' %
-                     (iter_num, epoch_num, loss.item(), lr_))
+            logging.info('iteration %d, epoch %d : loss : %f, lr: %f' %
+                         (iter_num, epoch_num, loss.item(), lr_))
 
         # 在完整体数据上计算宏平均 Dice；函数内部会执行 model.eval()。
-        performance, basic_elapsed = timed_call(
-            lambda: inference(args, model, best_performance,
-                              validation_csv=validation_csv, epoch=epoch_num + 1),
-            device,
-        )
-        basic_evaluation_seconds += basic_elapsed
-        record_synapse_evaluation_time(
-            evaluation_timing_csv, epoch_num + 1, "dice_only", basic_elapsed,
-            basic_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
-        )
+        with run_phase("validate_dice", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
+            performance, basic_elapsed = timed_call(
+                lambda: inference(args, model, best_performance,
+                                  validation_csv=validation_csv, epoch=epoch_num + 1),
+                device,
+            )
+            basic_evaluation_seconds += basic_elapsed
+            record_synapse_evaluation_time(
+                evaluation_timing_csv, epoch_num + 1, "dice_only", basic_elapsed,
+                basic_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
+            )
         # 开关为 0：仅保存严格刷新最高 Dice 的 best.pth，不计算额外指标。
         if args.synapse_topk_enabled == 0:
             if is_new_best_dice(performance, best_performance):
@@ -486,63 +489,64 @@ def trainer_synapse(args, model, snapshot_path):
         # 开关为 1：用本轮基础 Dice 判断是否进入动态前 N，再计算完整指标。
         if should_enter_topk(float(performance), topk_board,
                              args.synapse_topk_size, args.synapse_topk_dice_threshold):
-            metrics, full_elapsed = timed_call(
-                lambda: evaluate_full_validation_metrics(
-                    args, model, epoch=epoch_num + 1, rank_dice=float(performance),
-                ),
-                device,
-            )
-            full_evaluation_count += 1
-            full_evaluation_seconds += full_elapsed
-            record_synapse_evaluation_time(
-                evaluation_timing_csv, epoch_num + 1, "full_metrics", full_elapsed,
-                full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
-            )
-            logging.info(
-                "Synapse top-K candidate epoch=%d rank_dice=%.6f full_dice=%.6f hd95=%.6f iou=%.6f asd=%.6f cases=%d",
-                epoch_num + 1, float(performance),
-                metrics["mean_dice"], metrics["mean_hd95"],
-                metrics["mean_iou"], metrics["mean_asd"], metrics["cases"],
-            )
-            filename = candidate_checkpoint_name(
-                epoch_num + 1, metrics["mean_dice"], metrics["mean_hd95"])
-            checkpoint_path = os.path.join(snapshot_path, filename)
-            torch.save(without_profiling_stats(checkpoint_model.state_dict()), checkpoint_path)
-            row = {
-                "epoch": epoch_num + 1,
-                "rank_dice": float(performance),
-                "mean_dice": metrics["mean_dice"],
-                "mean_hd95": metrics["mean_hd95"],
-                "mean_iou": metrics["mean_iou"],
-                "mean_asd": metrics["mean_asd"],
-                "cases": metrics["cases"],
-                "selection_split": "test_vol",
-                "volume_path": args.volume_path,
-                "list_dir": args.list_dir,
-                "checkpoint": filename,
-            }
-            with open(topk_csv, "a", newline="", encoding="utf-8") as stream:
-                csv_row = {
-                    **row,
-                    "per_class": json.dumps(metrics["per_class"], ensure_ascii=False),
-                    "per_case": json.dumps(metrics["per_case"], ensure_ascii=False),
+            with run_phase("validate_full", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
+                metrics, full_elapsed = timed_call(
+                    lambda: evaluate_full_validation_metrics(
+                        args, model, epoch=epoch_num + 1, rank_dice=float(performance),
+                    ),
+                    device,
+                )
+                full_evaluation_count += 1
+                full_evaluation_seconds += full_elapsed
+                record_synapse_evaluation_time(
+                    evaluation_timing_csv, epoch_num + 1, "full_metrics", full_elapsed,
+                    full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
+                )
+                logging.info(
+                    "Synapse top-K candidate epoch=%d rank_dice=%.6f full_dice=%.6f hd95=%.6f iou=%.6f asd=%.6f cases=%d",
+                    epoch_num + 1, float(performance),
+                    metrics["mean_dice"], metrics["mean_hd95"],
+                    metrics["mean_iou"], metrics["mean_asd"], metrics["cases"],
+                )
+                filename = candidate_checkpoint_name(
+                    epoch_num + 1, metrics["mean_dice"], metrics["mean_hd95"])
+                checkpoint_path = os.path.join(snapshot_path, filename)
+                torch.save(without_profiling_stats(checkpoint_model.state_dict()), checkpoint_path)
+                row = {
+                    "epoch": epoch_num + 1,
+                    "rank_dice": float(performance),
+                    "mean_dice": metrics["mean_dice"],
+                    "mean_hd95": metrics["mean_hd95"],
+                    "mean_iou": metrics["mean_iou"],
+                    "mean_asd": metrics["mean_asd"],
+                    "cases": metrics["cases"],
+                    "selection_split": "test_vol",
+                    "volume_path": args.volume_path,
+                    "list_dir": args.list_dir,
+                    "checkpoint": filename,
                 }
-                csv_writer = csv.DictWriter(stream, fieldnames=list(csv_row))
-                if stream.tell() == 0:
-                    csv_writer.writeheader()
-                csv_writer.writerow(csv_row)
-            with open(topk_jsonl, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps({**row, "per_class": metrics["per_class"],
-                                         "per_case": metrics["per_case"]},
-                                        ensure_ascii=False) + "\n")
-            topk_board, evicted = add_topk_entry(topk_board, row, args.synapse_topk_size)
-            write_topk_manifest(topk_manifest, topk_board, args.synapse_topk_size,
-                                args.synapse_topk_dice_threshold)
-            for removed in evicted:
-                removed_path = os.path.join(snapshot_path, removed["checkpoint"])
-                os.remove(removed_path)
-                logging.info("Removed displaced Synapse top-K checkpoint: %s", removed_path)
-            logging.info("Saved Synapse top-K checkpoint: %s", checkpoint_path)
+                with open(topk_csv, "a", newline="", encoding="utf-8") as stream:
+                    csv_row = {
+                        **row,
+                        "per_class": json.dumps(metrics["per_class"], ensure_ascii=False),
+                        "per_case": json.dumps(metrics["per_case"], ensure_ascii=False),
+                    }
+                    csv_writer = csv.DictWriter(stream, fieldnames=list(csv_row))
+                    if stream.tell() == 0:
+                        csv_writer.writeheader()
+                    csv_writer.writerow(csv_row)
+                with open(topk_jsonl, "a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({**row, "per_class": metrics["per_class"],
+                                             "per_case": metrics["per_case"]},
+                                            ensure_ascii=False) + "\n")
+                topk_board, evicted = add_topk_entry(topk_board, row, args.synapse_topk_size)
+                write_topk_manifest(topk_manifest, topk_board, args.synapse_topk_size,
+                                    args.synapse_topk_dice_threshold)
+                for removed in evicted:
+                    removed_path = os.path.join(snapshot_path, removed["checkpoint"])
+                    os.remove(removed_path)
+                    logging.info("Removed displaced Synapse top-K checkpoint: %s", removed_path)
+                logging.info("Saved Synapse top-K checkpoint: %s", checkpoint_path)
         if is_new_best_dice(performance, best_performance):
             best_performance = performance
 

@@ -2,6 +2,9 @@
 # 严格模式使未定义变量、命令失败和管道中间失败都能立即暴露。
 set -euo pipefail
 
+# 1 records the first actual forward pass in each phase; 0 disables layer tracing.
+export MODEL_TRACE="${MODEL_TRACE:-0}"
+
 
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
@@ -164,6 +167,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE=disabled_for_BUSI
 PARAM_NAMES=(
+  MODEL_TRACE
   DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES

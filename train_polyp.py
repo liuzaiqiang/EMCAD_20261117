@@ -1,3 +1,4 @@
+from lib.run_logging import run_phase
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 # argparse 定义 Polyp/BUSI/ISIC 共用训练命令行接口。
@@ -915,123 +916,124 @@ def main():
             1,
             args.max_epochs + 1,
     ):
-        model.train()
-        epoch_losses = []
+        with run_phase("train", args.dataset_name, epoch=epoch, model=model):
+            model.train()
+            epoch_losses = []
 
-        progress = tqdm(
-            enumerate(train_loader),
-            total=len(train_loader),
-            desc="epoch {}/{}".format(
-                epoch,
-                args.max_epochs,
-            ),
-        )
-
-        for batch_index, (images, masks) in progress:
-            if (
-                    args.max_train_batches
-                    and batch_index >= args.max_train_batches
-            ):
-                break
-
-            images = images.to(
-                device=device,
-                dtype=torch.float32,
-            )
-            masks = masks.to(
-                device=device,
-                dtype=torch.float32,
+            progress = tqdm(
+                enumerate(train_loader),
+                total=len(train_loader),
+                desc="epoch {}/{}".format(
+                    epoch,
+                    args.max_epochs,
+                ),
             )
 
-            for rate in scale_rates:
-                scaled_images, scaled_masks = resized_batch(
-                    images,
-                    masks,
-                    args.img_size,
-                    float(rate),
-                )
-
-                optimizer.zero_grad(
-                    set_to_none=True
-                )
-
-                with autocast(
-                        enabled=scaler.is_enabled()
+            for batch_index, (images, masks) in progress:
+                if (
+                        args.max_train_batches
+                        and batch_index >= args.max_train_batches
                 ):
-                    from lib.research_261129 import train_forward, add_auxiliary_loss
-                    outputs, research_aux = train_forward(model, scaled_images)
+                    break
 
-                    loss = supervised_structure_loss(
-                        outputs,
-                        scaled_masks,
-                        args.supervision,
+                images = images.to(
+                    device=device,
+                    dtype=torch.float32,
+                )
+                masks = masks.to(
+                    device=device,
+                    dtype=torch.float32,
+                )
+
+                for rate in scale_rates:
+                    scaled_images, scaled_masks = resized_batch(
+                        images,
+                        masks,
+                        args.img_size,
+                        float(rate),
                     )
 
-                loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
-                scaler.scale(loss).backward()
-                scaler.unscale_(optimizer)
+                    optimizer.zero_grad(
+                        set_to_none=True
+                    )
 
-                torch.nn.utils.clip_grad_value_(
-                    model.parameters(),
-                    args.clip,
-                )
+                    with autocast(
+                            enabled=scaler.is_enabled()
+                    ):
+                        from lib.research_261129 import train_forward, add_auxiliary_loss
+                        outputs, research_aux = train_forward(model, scaled_images)
 
-                scaler.step(optimizer)
-                scaler.update()
-                if not train_memory_logged:
-                    synchronize(device)
-                    log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
-                        "measurement_policy": "peak after first complete forward/backward/optimizer step",
-                        "dataset": args.dataset_name,
-                        "batch_size": args.batch_size,
-                        "input_size": args.img_size,
-                        "amp": bool(args.amp),
-                        "optimizer": "AdamW",
-                        "environment": train_environment,
-                        **peak_memory_mb(device),
-                    })
-                    train_memory_logged = True
+                        loss = supervised_structure_loss(
+                            outputs,
+                            scaled_masks,
+                            args.supervision,
+                        )
 
-                global_step += 1
-                loss_value = float(
-                    loss.item()
-                )
-                epoch_losses.append(loss_value)
+                    loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(optimizer)
 
-                writer.add_scalar(
-                    "train/loss",
-                    loss_value,
-                    global_step,
-                )
-                writer.add_scalar(
-                    "train/lr",
-                    optimizer.param_groups[0]["lr"],
-                    global_step,
-                )
+                    torch.nn.utils.clip_grad_value_(
+                        model.parameters(),
+                        args.clip,
+                    )
 
-            progress.set_postfix(
-                loss="{:.4f}".format(
-                    float(
-                        np.mean(
-                            epoch_losses[
-                                -len(scale_rates):
-                            ]
+                    scaler.step(optimizer)
+                    scaler.update()
+                    if not train_memory_logged:
+                        synchronize(device)
+                        log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
+                            "measurement_policy": "peak after first complete forward/backward/optimizer step",
+                            "dataset": args.dataset_name,
+                            "batch_size": args.batch_size,
+                            "input_size": args.img_size,
+                            "amp": bool(args.amp),
+                            "optimizer": "AdamW",
+                            "environment": train_environment,
+                            **peak_memory_mb(device),
+                        })
+                        train_memory_logged = True
+
+                    global_step += 1
+                    loss_value = float(
+                        loss.item()
+                    )
+                    epoch_losses.append(loss_value)
+
+                    writer.add_scalar(
+                        "train/loss",
+                        loss_value,
+                        global_step,
+                    )
+                    writer.add_scalar(
+                        "train/lr",
+                        optimizer.param_groups[0]["lr"],
+                        global_step,
+                    )
+
+                progress.set_postfix(
+                    loss="{:.4f}".format(
+                        float(
+                            np.mean(
+                                epoch_losses[
+                                    -len(scale_rates):
+                                ]
+                            )
                         )
                     )
                 )
-            )
 
-        if not epoch_losses:
-            raise RuntimeError(
-                "No Polyp training batches were processed"
-            )
+            if not epoch_losses:
+                raise RuntimeError(
+                    "No Polyp training batches were processed"
+                )
 
-        train_loss = float(
-            np.mean(epoch_losses)
-        )
-        learning_rate = float(
-            optimizer.param_groups[0]["lr"]
-        )
+            train_loss = float(
+                np.mean(epoch_losses)
+            )
+            learning_rate = float(
+                optimizer.param_groups[0]["lr"]
+            )
 
         # 每轮 last.pth 保存已停用，保留原调用便于审核。
         # save_checkpoint(
@@ -1049,81 +1051,82 @@ def main():
                 epoch % args.validate_every == 0
                 or epoch == args.max_epochs
         ):
-            val_rows, val_mean, _ = evaluate_loader(
-                model=model,
-                loader=val_loader,
-                device=device,
-                threshold=args.threshold,
-                max_cases=args.max_valid_cases,
-                output_dir=None,
-                compute_surface=False,
-                # 用 dataset_name 显示实际数据集，避免 Cell/BUSI/ISIC 训练时进度标题仍写 Polyp。
-                description="{} val".format(args.dataset_name),
-            )
-
-            val_dice = val_mean["dice"]
-            val_iou = val_mean["iou"]
-
-            append_validation_rows(
-                validation_path,
-                epoch,
-                val_rows,
-            )
-
-            writer.add_scalar(
-                "val/dice",
-                val_dice,
-                epoch,
-            )
-            writer.add_scalar(
-                "val/iou",
-                val_iou,
-                epoch,
-            )
-
-            logging.info(
-                "epoch=%d train_loss=%.6f val_dice=%.6f val_iou=%.6f",
-                epoch,
-                train_loss,
-                val_dice,
-                val_iou,
-            )
-
-            if val_dice > best_dice:
-                best_dice = val_dice
-                best_epoch = epoch
-
-                save_checkpoint(
-                    model,
-                    os.path.join(
-                        run_dir,
-                        "best.pth",
-                    ),
+            with run_phase("validate", args.dataset_name, epoch=epoch, split="val", model=model):
+                val_rows, val_mean, _ = evaluate_loader(
+                    model=model,
+                    loader=val_loader,
+                    device=device,
+                    threshold=args.threshold,
+                    max_cases=args.max_valid_cases,
+                    output_dir=None,
+                    compute_surface=False,
+                    # 用 dataset_name 显示实际数据集，避免 Cell/BUSI/ISIC 训练时进度标题仍写 Polyp。
+                    description="{} val".format(args.dataset_name),
                 )
 
-                with open(
-                        os.path.join(
-                            run_dir,
-                            "best_validation.json",
-                        ),
-                        "w",
-                        encoding="utf-8",
-                ) as stream:
-                    json.dump(
-                        {
-                            "epoch": best_epoch,
-                            "val_dice": best_dice,
-                            "val_iou": val_iou,
-                        },
-                        stream,
-                        indent=2,
-                    )
+                val_dice = val_mean["dice"]
+                val_iou = val_mean["iou"]
+
+                append_validation_rows(
+                    validation_path,
+                    epoch,
+                    val_rows,
+                )
+
+                writer.add_scalar(
+                    "val/dice",
+                    val_dice,
+                    epoch,
+                )
+                writer.add_scalar(
+                    "val/iou",
+                    val_iou,
+                    epoch,
+                )
 
                 logging.info(
-                    "saved best.pth epoch=%d val_dice=%.6f",
-                    best_epoch,
-                    best_dice,
+                    "epoch=%d train_loss=%.6f val_dice=%.6f val_iou=%.6f",
+                    epoch,
+                    train_loss,
+                    val_dice,
+                    val_iou,
                 )
+
+                if val_dice > best_dice:
+                    best_dice = val_dice
+                    best_epoch = epoch
+
+                    save_checkpoint(
+                        model,
+                        os.path.join(
+                            run_dir,
+                            "best.pth",
+                        ),
+                    )
+
+                    with open(
+                            os.path.join(
+                                run_dir,
+                                "best_validation.json",
+                            ),
+                            "w",
+                            encoding="utf-8",
+                    ) as stream:
+                        json.dump(
+                            {
+                                "epoch": best_epoch,
+                                "val_dice": best_dice,
+                                "val_iou": val_iou,
+                            },
+                            stream,
+                            indent=2,
+                        )
+
+                    logging.info(
+                        "saved best.pth epoch=%d val_dice=%.6f",
+                        best_epoch,
+                        best_dice,
+                    )
         else:
             logging.info(
                 "epoch=%d train_loss=%.6f",
