@@ -82,7 +82,9 @@ parser.add_argument('--pretrained_dir', type=str, default=DEFAULT_PVT_DIR,
 parser.add_argument('--supervision', type=str, default='mutation',
                     help='loss supervision: mutation, deep_supervision or last_layer')
 parser.add_argument('--synapse_topk_enabled', type=int, choices=[0, 1], default=1,
-                    help='1: online top-K checkpoints with full metrics; 0: single best.pth')
+                    help='1: online top-K checkpoints with full metrics; 0: single best checkpoint')
+parser.add_argument('--save_last', type=int, choices=[0, 1], default=0,
+                    help='Save a fully evaluated fixed final-epoch Synapse checkpoint (0/1)')
 parser.add_argument('--synapse_topk_size', type=int, default=10,
                     help='maximum number of retained Synapse top-K checkpoints')
 parser.add_argument('--synapse_topk_dice_threshold', type=float, default=83.90,
@@ -167,6 +169,8 @@ if __name__ == "__main__":
 
     validate_topk_config(args.synapse_topk_enabled, args.synapse_topk_size,
                          args.synapse_topk_dice_threshold)
+    if args.max_epochs < 1:
+        raise ValueError("--max_epochs must be positive")
     if not 1 <= args.n_gpu <= torch.cuda.device_count():
         raise ValueError("--n_gpu must be between 1 and the number of visible CUDA devices")
     snapshot_path = make_experiment_dir(args, "Synapse")

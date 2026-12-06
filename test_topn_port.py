@@ -11,6 +11,11 @@ from utils.synapse_candidate_selection import (
 
 
 def main():
+    from utils.synapse_candidate_selection import evaluated_checkpoint_name
+    full = dict(cases=12, mean_dice=.85, mean_hd95=16.5,
+                per_class=[[.81+i*.01, 0, 0, 0] for i in range(8)])
+    assert evaluated_checkpoint_name(99, full) == "epoch_099_valdice_85.0000_valhd95_16.5000_Aorta81.00_GB82.00_KL83.00_KR84.00_Liver85.00_PC86.00_SP87.00_SM88.00.pth"
+    assert evaluated_checkpoint_name(99, full, "last").startswith("last_epoch_099_")
     validate_topk_config(0, 0, float("nan"))
     for enabled, size in ((2, 7), (True, 7), (1, 0)):
         try:

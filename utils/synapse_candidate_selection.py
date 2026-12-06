@@ -41,3 +41,20 @@ def candidate_checkpoint_name(epoch, dice_fraction, hd95):
         raise ValueError("Invalid Synapse candidate checkpoint metrics")
     return "epoch_{:03d}_valdice_{:.4f}_valhd95_{:.4f}.pth".format(
         epoch, dice_fraction * 100, hd95)
+
+
+SYNAPSE_ORGAN_SHORT = ("Aorta","GB","KL","KR","Liver","PC","SP","SM")
+
+def evaluated_checkpoint_name(epoch, metrics, prefix="epoch"):
+    if metrics["cases"] != 12 or len(metrics["per_class"]) != 8:
+        raise ValueError("Expected all 12 Synapse cases and 8 foreground organs")
+    base = candidate_checkpoint_name(epoch, metrics["mean_dice"], metrics["mean_hd95"])[:-4]
+    if prefix != "epoch":
+        base = prefix + "_" + base
+    fields = []
+    for name, values in zip(SYNAPSE_ORGAN_SHORT, metrics["per_class"]):
+        dice = float(values[0])
+        if not math.isfinite(dice) or not 0 <= dice <= 1:
+            raise ValueError("Invalid organ Dice: " + name)
+        fields.append(f"{name}{dice*100:.2f}")
+    return base + "_" + "_".join(fields) + ".pth"

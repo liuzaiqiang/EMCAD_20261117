@@ -15,6 +15,7 @@ from utils.checkpoint_stats import without_profiling_stats
 from lib.test_output_paths import prepare_test_output
 # json 用来读取训练 checkpoint 同目录中的 config.json，自动复用训练时的结构和推理尺寸。
 import json
+import csv
 # logging 将逐病例与逐类别指标写入文件并同步输出到终端。
 import logging
 # os 负责 checkpoint、日志和预测目录的拼接/创建。
@@ -176,7 +177,7 @@ else:
 
 
 # 整个测试集推理函数；test_save_path 控制 NIfTI/PNG 输出位置。
-def inference(args, model, test_save_path=None):
+def inference(args, model, test_save_path=None, result_dir=None):
     # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
     # 每次只加载一个完整病例，避免额外预取大体积占用 RAM 或共享内存。
@@ -187,6 +188,7 @@ def inference(args, model, test_save_path=None):
     model.eval()
     # 第一次加 NumPy 数组后，metric_list 会成为 [8,4]：8 类 x 4 指标。
     metric_list = 0.0
+    rows, case_means = [], []
     # 统计现有 Synapse 测试函数的病例级端到端耗时，并由 test_single_volume
     # 内部累计每张切片的实际模型 forward 时间；不改变预测或指标计算。
     benchmark = getattr(args, "benchmark", None)
@@ -210,6 +212,9 @@ def inference(args, model, test_save_path=None):
                                       benchmark=benchmark, save_png=args.save_png)
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
+        case_means.append((case_name, np.mean(metric_i, axis=0).tolist()))
+        for label_id, values in enumerate(metric_i, 1):
+            rows.append((case_name, label_id, classes[label_id-1], *map(float, values)))
         if benchmark is not None:
             synchronize(next(model.parameters()).device)
             case_seconds = time.perf_counter() - end_to_end_start
@@ -221,42 +226,35 @@ def inference(args, model, test_save_path=None):
             benchmark.case_timings.append(timing)
             logging.info("SYNAPSE_CASE_TIMING case=%s prediction_seconds=%.4f evaluation_seconds=%.4f",
                          case_name, timing["prediction_seconds"], case_seconds)
-        # 先沿类别维求当前病例的 4 项宏平均并写日志。
-        logging.info('idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i_batch, case_name,
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[0],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[1],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[2],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[3]))
-    # 除以病例数，得到每个器官跨病例平均指标，形状仍为 [8,4]。
+    if len(case_means) != 12 or len({case for case, _ in case_means}) != 12 or len(rows) != 12*(args.num_classes-1):
+        raise RuntimeError("Incomplete Synapse test: expected all 12 unique cases and every foreground class")
     metric_list = metric_list / len(db_test)
-    # 遍历前景类别编号 1..num_classes-1；不计算背景类别 0。
-    for i in range(1, args.num_classes):
-        # metric_list 的第 i-1 行对应标签 i，classes 同样用 i-1 取器官名。
-        logging.info('Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, classes[i - 1],
-                                                                                                   metric_list[i - 1][
-                                                                                                       0],
-                                                                                                   metric_list[i - 1][
-                                                                                                       1],
-                                                                                                   metric_list[i - 1][
-                                                                                                       2],
-                                                                                                   metric_list[i - 1][
-                                                                                                       3]))
-    # 再对 8 个器官求平均，取第 0 列得到总体 mean Dice。
-    performance = np.mean(metric_list, axis=0)[0]
-    # 第 1 列是总体 mean HD95，单位取决于 utils 中度量和体素间距设置。
-    mean_hd95 = np.mean(metric_list, axis=0)[1]
-    # 第 2 列是总体 mean Jaccard/IoU。
-    mean_jacard = np.mean(metric_list, axis=0)[2]
-    # 第 3 列是总体 mean ASD（平均表面距离）。
-    mean_asd = np.mean(metric_list, axis=0)[3]
-    # 记录最终四项宏平均结果。
-    logging.info(
-        'Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % (
-            performance, mean_hd95, mean_jacard, mean_asd))
+    overall = np.mean(metric_list, axis=0)
+    fmt = lambda v: "dice={:.6f} hd95={:.6f} iou={:.6f} assd={:.6f}".format(*v)
+    report = ["========== SYNAPSE TEST METRICS REPORT ==========", "Dice/IoU are fractions; distances in voxel-grid units.", "PART 1: PER CASE MEAN"]
+    report.extend("CASE_MEAN case={} {}".format(case, fmt(values)) for case, values in case_means)
+    report.append("PART 2: PER CASE PER ORGAN")
+    report.extend("CASE_ORGAN case={} class_id={} organ={} {}".format(case, label_id, organ, fmt(values)) for case,label_id,organ,*values in rows)
+    report.append("PART 3: PER ORGAN MEAN")
+    report.extend("ORGAN_MEAN class_id={} organ={} {}".format(i,organ,fmt(values)) for i,(organ,values) in enumerate(zip(classes,metric_list),1))
+    report.extend(["PART 4: OVERALL MEAN", "OVERALL_MEAN " + fmt(overall),
+                   "Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f" % tuple(overall),
+                   "========== END SYNAPSE TEST METRICS REPORT =========="])
+    # Store raw numerical results even when no NIfTI/PNG export was requested.
+    if result_dir is not None:
+        names = ("dice", "hd95_grid", "iou", "assd_grid")
+        with open(os.path.join(result_dir, "case_metrics.csv"), "w", newline="", encoding="utf-8") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("case","class_id","organ",*names))
+            writer.writerows(rows)
+        with open(os.path.join(result_dir, "test_summary.json"), "w", encoding="utf-8") as stream:
+            json.dump({"cases": len(case_means), "distance_unit": "voxel_grid",
+                       "overall": dict(zip(names,overall.tolist())),
+                       "per_case": {case:dict(zip(names,values)) for case,values in case_means},
+                       "per_organ": {organ:dict(zip(names,values.tolist())) for organ,values in zip(classes,metric_list)},
+                       "per_case_organ": [dict(case=case,class_id=i,organ=organ,**dict(zip(names,values))) for case,i,organ,*values in rows]},
+                      stream, ensure_ascii=False, indent=2, allow_nan=False)
+    logging.info("\n%s", "\n".join(report))
     # 函数只返回状态字符串，真正数值保存在日志中。
     return "Testing Finished!"
 
@@ -379,7 +377,7 @@ if __name__ == "__main__":
     benchmark_env = log_environment(logging, next(model.parameters()).device)
     with run_phase("test", args.dataset, split="test_vol", model=model):
         _, total_test_seconds = timed_call(
-            lambda: inference(args, model, test_save_path),
+            lambda: inference(args, model, test_save_path, result_dir=output_dir),
             next(model.parameters()).device,
         )
     logging.info("SYNAPSE_TEST_TOTAL elapsed_seconds=%.4f checkpoint=%s",
