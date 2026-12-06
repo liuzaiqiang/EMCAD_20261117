@@ -44,7 +44,7 @@ from tqdm import tqdm
 # Synapse_dataset 在 test_vol 分支读取完整 .npy.h5 病例。
 from utils.dataset_synapse import Synapse_dataset
 # test_single_volume 负责逐切片前向、恢复尺寸、计算 4 项指标并按需保存结果。
-from utils.utils import test_single_volume
+from utils.utils import test_single_volume, check_synapse_png
 
 # EMCADNet 必须用与训练 checkpoint 一致的结构参数重新实例化。
 from lib.networks import EMCADNet
@@ -261,6 +261,8 @@ def inference(args, model, test_save_path=None, result_dir=None):
 
 # 仅直接运行本文件时执行测试；import 时只定义参数、类别表和函数。
 if __name__ == "__main__":
+    if args.is_savenii and args.save_png:
+        check_synapse_png(classes)
 
     # 非确定性模式允许 cuDNN 搜索较快算法。
     if not args.deterministic:
@@ -330,10 +332,11 @@ if __name__ == "__main__":
     if not os.path.isfile(snapshot):
         raise FileNotFoundError('Synapse checkpoint not found: {}'.format(snapshot))
     # torch.load 读取 state_dict，load_state_dict 默认 strict=True；没有 map_location，要求当前 CUDA 环境兼容。
-    state_dict = without_profiling_stats(torch.load(snapshot), model.state_dict().keys())
+    state_dict = without_profiling_stats(torch.load(snapshot, map_location='cpu'), model.state_dict().keys())
     if state_dict and all(key.startswith("module.") for key in state_dict):
         torch.nn.modules.utils.consume_prefix_in_state_dict_if_present(state_dict, "module.")
     model.load_state_dict(state_dict, strict=True)
+    del state_dict
     # 用实际加载的文件名标识该次测试，多个候选权重不会混淆。
     snapshot_name = os.path.basename(snapshot)
 

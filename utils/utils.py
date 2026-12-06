@@ -19,7 +19,10 @@ from PIL import Image
 # matplotlib 用于掩膜叠加图的绘制/保存依赖链。
 import matplotlib.pyplot as plt
 # overlay_masks 把多类别布尔掩膜以颜色覆盖在原始 CT 切片上。
-from segmentation_mask_overlay import overlay_masks
+# 可视化依赖仅在需要绘图时导入；关闭 PNG 时无需此包。
+def overlay_masks(*args, **kwargs):
+    from segmentation_mask_overlay import overlay_masks as render
+    return render(*args, **kwargs)
 # CSS4_COLORS 为各器官掩膜选择可读颜色。
 import matplotlib.colors as mcolors
 
@@ -397,7 +400,7 @@ class DiceLoss(nn.Module):
 # test_single_volume 保存 NIfTI 时会写入 z_spacing，但这里计算指标时并没有把 spacing 传给 MedPy，这是当前代码的实际语义。
 #
 # 空前景分支是历史约定，不能简单按数学公式理解：当前代码对“预测有前景、真值为空”返回 Dice=1、Jaccard=1，这与通常把假阳性判为 0 的评价约定相反；这里保留原行为，只把它明确写出来，避免阅读者误以为该分支是 MedPy 自动得出的结果。
-def calculate_metric_percase(pred, gt):
+def calculate_metric_percase(pred, gt, synapse_surface=False):
     # 把所有正值统一成前景 1；该操作会原地修改传入数组。
     # 二值化的目的，是让指标函数只区分“前景/背景”，而不是把不同正整数当作不同类别。调用方已经按某个 i 构造了 prediction==i，因此这里通常只是保险。
     pred[pred > 0] = 1
@@ -410,11 +413,16 @@ def calculate_metric_percase(pred, gt):
         # Dice = 2|P∩G|/(|P|+|G|)。
         dice = metric.binary.dc(pred, gt)
         # 95% Hausdorff 距离降低极端离群边界点对最大距离的影响。
-        hd95 = metric.binary.hd95(pred, gt)
+        if synapse_surface and pred.ndim == 3:
+            from utils.synapse_surface import surface_metrics
+            hd95, asd = surface_metrics(pred, gt)
+        else:
+            hd95 = metric.binary.hd95(pred, gt)
         # Jaccard/IoU = |P∩G|/|P∪G|。
         jaccard = metric.binary.jc(pred, gt)
         # assd 是预测和真值表面之间的对称平均距离。
-        asd = metric.binary.assd(pred, gt)
+        if not (synapse_surface and pred.ndim == 3):
+            asd = metric.binary.assd(pred, gt)
         # 按测试代码期望的固定顺序返回四项指标。
         return dice, hd95, jaccard, asd
     # 原策略把“有预测但真值为空”返回为完美重叠；这里只注释现状，不改变其语义。
@@ -617,7 +625,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     for i in range(1, classes):
         # 从 1 开始是有意跳过背景：医学分割报告通常关心器官/病灶前景，背景面积很大，纳入平均会掩盖前景分割质量。
         # 将多类别图转成第 i 类二值掩膜后计算指标。
-        metric_list.append(calculate_metric_percase(prediction == i, label == i))
+        logging.info("SYNAPSE_CASE_METRIC_ORGAN case=%s label=%d", case, i)
+        metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
 
     # 指定输出目录时，额外保存 CT、预测和真值 NIfTI 体数据。
     if test_save_path is not None:
@@ -633,14 +642,12 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         if save_png and image.ndim == 3:
             logging.info("SYNAPSE_CASE_PHASE case=%s phase=png slices=%d", case, image.shape[0])
             for index in range(image.shape[0]):
+                if index and index % 25 == 0:
+                    logging.info("SYNAPSE_CASE_PNG_PROGRESS case=%s slices=%d/%d", case, index, image.shape[0])
                 for name, slice_labels in (("gt", label[index]), ("pred", prediction[index])):
-                    masks = [slice_labels == i for i in range(1, classes)]
-                    fig = overlay_masks(image[index], masks, labels=mask_labels, colors=cmap, mask_alpha=0.5)
-                    try:
-                        filename = os.path.join(test_save_path, f"{case}_{index}_{name}.png")
-                        fig.savefig(filename, bbox_inches="tight", dpi=300)
-                    finally:
-                        plt.close(fig)
+                    filename = os.path.join(test_save_path, f"{case}_{index}_{name}.png")
+                    save_synapse_overlay(image[index], slice_labels, classes, mask_labels, cmap, filename)
+            logging.info("SYNAPSE_CASE_PNG_DONE case=%s", case)
     # 返回长度 C-1 的逐类指标列表，外层 test_synapse.py 再按病例求平均。
     return metric_list
 
@@ -759,7 +766,7 @@ def val_single_volume(image, label, net, classes, patch_size=[256, 256], test_sa
         if full_metrics:
             # 候选权重评估复用同一份预测，但计算与 Synapse 正式测试一致的四项指标。
             # 不生成 PNG/NIfTI，也不改变模型参数或优化器状态。
-            metric_list.append(calculate_metric_percase(prediction == i, label == i))
+            metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
         else:
             metric_list.append(calculate_dice_percase(prediction == i, label == i))
     # 返回逐类 Dice，trainer.py 再求病例及类别平均。
@@ -874,3 +881,33 @@ def print_model_stats(model, input_size=(3, 224, 224)):
     # 打印 ptflops 返回的可读 MACs 和参数量字符串。
     print(f'Model: {macs} GMACs, {params} parameters')
 
+
+
+def save_synapse_overlay(image, labels, classes, mask_labels, cmap, output):
+    """原有颜色、图例、透明度及 DPI；始终释放 Figure。"""
+    masks = [labels == i for i in range(1, classes)]
+    fig = overlay_masks(image, masks, labels=mask_labels, colors=cmap.copy(), mask_alpha=0.5)
+    try:
+        fig.savefig(output, bbox_inches="tight", dpi=300)
+    finally:
+        plt.close(fig)
+
+
+def check_synapse_png(class_names):
+    """在 GPU 推理前实际执行相同的绘制和 PNG 编码链路。"""
+    from io import BytesIO
+    image = np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8)
+    labels = np.arange(64, dtype=np.uint8).reshape(8, 8) % 9
+    palette = ['red', 'darkorange', 'yellow', 'forestgreen', 'blue', 'purple', 'magenta', 'cyan']
+    cmap = {k: mcolors.CSS4_COLORS[k] for k in sorted(mcolors.CSS4_COLORS) if k in palette}
+    try:
+        with BytesIO() as stream:
+            save_synapse_overlay(image, labels, 9, class_names, cmap, stream)
+            stream.seek(0)
+            with Image.open(stream) as picture:
+                if picture.format != "PNG":
+                    raise RuntimeError("Expected PNG output")
+                picture.verify()
+    except Exception as exc:
+        raise RuntimeError("Synapse PNG preflight failed; check segmentation-mask-overlay and Matplotlib, or set SAVE_PNG=0") from exc
+    print("SYNAPSE_PNG_PREFLIGHT PASS", flush=True)

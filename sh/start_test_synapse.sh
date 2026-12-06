@@ -4,6 +4,7 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+export MPLBACKEND="${MPLBACKEND:-Agg}"
 
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -91,6 +92,7 @@ LOG_FILE="${RUN_DIR}/test.log"
 
 
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
+EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
 PARAM_NAMES=(
   MODEL_TRACE
@@ -113,7 +115,7 @@ PARAM_NAMES=(
 # 整个反斜杠块是一条测试命令：nohup抵抗终端断开，env写入RUN_ID供停止时核验进程身份。
 # 测试模型参数和输入尺寸从 TRAIN_CONFIG 自动恢复；本启动器只传 checkpoint 与测试数据位置。
 # stdout/stderr 写入同一测试日志，stdin 断开，末尾 & 让启动器立即返回。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_synapse.py \
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_synapse.py \
   --dataset "${DATASET}" \
   --checkpoint "${CKPT}" \
   --train_config "${TRAIN_CONFIG}" \
@@ -124,8 +126,19 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_synapse.py \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 
-PID=$!
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
+SUPERVISOR_PID=$!
+echo "${SUPERVISOR_PID}" > "${RUN_DIR}/supervisor.pid"
+for ((attempt=0; attempt<100; attempt++)); do
+  [[ -s "${PID_FILE}" ]] && break
+  kill -0 "${SUPERVISOR_PID}" 2>/dev/null || break
+  sleep 0.02
+done
+if [[ ! -s "${PID_FILE}" ]]; then
+  echo "[ERROR] Test supervisor failed to publish Python PID; inspect ${LOG_FILE}" >&2
+  exit 1
+fi
+echo "[INFO] PID=$(cat "${PID_FILE}")"
+echo "[INFO] SUPERVISOR_PID=${SUPERVISOR_PID}"
 echo "[INFO] PID_FILE=${PID_FILE}"
+echo "[INFO] EXIT_CODE_FILE=${EXIT_CODE_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
