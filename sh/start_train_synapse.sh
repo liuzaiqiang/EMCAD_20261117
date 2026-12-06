@@ -43,6 +43,7 @@ USE_AREA_ADAPTIVE_TVERSKY="${USE_AREA_ADAPTIVE_TVERSKY:-1}"
 CEPA_ENABLED="${CEPA_ENABLED:-1}"
 
 
+SAVE_LAST="${SAVE_LAST:-0}"
 SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
 SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-7}"
 SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-84.20}"
@@ -141,6 +142,7 @@ CAA_RESIDUAL_SCALE="${CAA_RESIDUAL_SCALE:-0.1}"
 
 
 
+[[ "${SAVE_LAST}" =~ ^[01]$ ]] || { echo "[ERROR] SAVE_LAST must be 0 or 1" >&2; exit 1; }
 case "${SYNAPSE_TOPK_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] SYNAPSE_TOPK_ENABLED must be 0 or 1"; exit 1 ;;
@@ -202,6 +204,7 @@ PARAM_NAMES=(
   AREA_TVERSKY_WEIGHT
   CEPA_ENABLED
 
+  SAVE_LAST
   SYNAPSE_TOPK_ENABLED
   SYNAPSE_TOPK_SIZE
   SYNAPSE_TOPK_DICE_THRESHOLD
@@ -243,6 +246,7 @@ nohup env RUN_ID="${RUN_ID}" python -u train_synapse.py \
   --use_area_adaptive_tversky "${USE_AREA_ADAPTIVE_TVERSKY}" \
   --area_tversky_weight "${AREA_TVERSKY_WEIGHT}" \
   --cepa_enabled "${CEPA_ENABLED}" \
+  --save_last "${SAVE_LAST}" \
   --synapse_topk_enabled "${SYNAPSE_TOPK_ENABLED}" \
   --synapse_topk_size "${SYNAPSE_TOPK_SIZE}" \
   --synapse_topk_dice_threshold "${SYNAPSE_TOPK_DICE_THRESHOLD}" \

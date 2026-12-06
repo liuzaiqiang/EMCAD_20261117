@@ -46,6 +46,13 @@ export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 VOLUME_PATH="${VOLUME_PATH:-${PROJECT_DIR}/../../../../data/Synapse/test_vol_h5}"
 LIST_DIR="${LIST_DIR:-${PROJECT_DIR}/../../../../data/Synapse/lists/lists_Synapse}"
 DATASET="Synapse"
+SAVE_PNG="${SAVE_PNG:-1}"
+SAVE_NII="${SAVE_NII:-1}"
+REPEAT_BENCHMARK="${REPEAT_BENCHMARK:-0}"
+for flag in "$SAVE_PNG" "$SAVE_NII" "$REPEAT_BENCHMARK"; do
+  [[ "$flag" =~ ^[01]$ ]] || { echo "[ERROR] export/benchmark flags must be 0 or 1"; exit 1; }
+done
+export MPLBACKEND=Agg
 
 # 必须明确指定要测试的权重，兼容 best.pth 和动态前 N 文件。
 CKPT="${CKPT:-}"
@@ -83,6 +90,7 @@ LOG_FILE="${RUN_DIR}/test.log"
 
 
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
+EXIT_CODE_FILE="${RUN_DIR}/exit_code.txt"
 
 PARAM_NAMES=(
   CONDA_BASE
@@ -100,6 +108,10 @@ PARAM_NAMES=(
   LOG_FILE
   RUN_ID
   PID_FILE
+  EXIT_CODE_FILE
+  SAVE_PNG
+  SAVE_NII
+  REPEAT_BENCHMARK
 )
 
 {
@@ -114,18 +126,26 @@ PARAM_NAMES=(
 # 整个反斜杠块是一条测试命令：nohup抵抗终端断开，env写入RUN_ID供停止时核验进程身份。
 # 测试模型参数和输入尺寸从 TRAIN_CONFIG 自动恢复；本启动器只传 checkpoint 与测试数据位置。
 # stdout/stderr 写入同一测试日志，stdin 断开，末尾 & 让启动器立即返回。
-nohup env RUN_ID="${RUN_ID}" python -u test_synapse.py \
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" python -u -X faulthandler test_synapse.py \
   --dataset "${DATASET}" \
   --checkpoint "${CKPT}" \
   --train_config "${TRAIN_CONFIG}" \
   --test_save_dir "${RUN_DIR}/outputs" \
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
+  --save_png "${SAVE_PNG}" --save_nii "${SAVE_NII}" --repeat_benchmark "${REPEAT_BENCHMARK}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 
-PID=$!
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
+SUPERVISOR_PID=$!
+echo "${SUPERVISOR_PID}" > "${RUN_DIR}/supervisor.pid"
+for ((attempt=0; attempt<100; attempt++)); do
+  [[ -s "${PID_FILE}" ]] && break
+  kill -0 "${SUPERVISOR_PID}" 2>/dev/null || break
+  sleep 0.02
+done
+[[ -s "${PID_FILE}" ]] || { echo "[ERROR] No Python PID; inspect ${LOG_FILE}"; exit 1; }
+echo "[INFO] PID=$(cat "${PID_FILE}")"
 echo "[INFO] PID_FILE=${PID_FILE}"
+echo "[INFO] EXIT_CODE_FILE=${EXIT_CODE_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"

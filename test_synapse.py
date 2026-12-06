@@ -10,6 +10,11 @@
 
 # argparse 解析测试路径、网络结构和保存选项。
 import argparse
+import os
+os.environ.setdefault('MPLBACKEND','Agg')
+import faulthandler
+faulthandler.enable()
+import csv
 from utils.checkpoint_stats import without_profiling_stats
 from lib.test_output_paths import prepare_test_output
 # json 用来读取训练 checkpoint 同目录中的 config.json，自动复用训练时的结构和推理尺寸。
@@ -42,7 +47,8 @@ from tqdm import tqdm
 # Synapse_dataset 在 test_vol 分支读取完整 .npy.h5 病例。
 from utils.dataset_synapse import Synapse_dataset
 # test_single_volume 负责逐切片前向、恢复尺寸、计算 4 项指标并按需保存结果。
-from utils.utils import test_single_volume
+from utils.synapse_evaluation import predict_case, case_dice, full_case, case_row, summarize, export_case
+from research_diagnostics import Report
 
 # EMCADNet 必须用与训练 checkpoint 一致的结构参数重新实例化。
 from lib.networks import EMCADNet
@@ -131,6 +137,10 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 # 固定 Python、NumPy、PyTorch 和 CUDA 随机状态。
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
+parser.add_argument('--save_png',type=int,choices=[0,1],default=1)
+parser.add_argument('--save_nii',type=int,choices=[0,1],default=1)
+parser.add_argument('--repeat_benchmark',type=int,choices=[0,1],default=0,
+                    help='optional extra forward-only latency benchmark; no metric recomputation')
 args = parser.parse_args()
 
 # 训练入口会在每个实验目录保存完整 config.json；测试时优先读取这些已落盘的真实参数。
@@ -170,82 +180,44 @@ else:
 
 
 # 整个测试集推理函数；test_save_path 控制 NIfTI/PNG 输出位置。
-def inference(args, model, test_save_path=None):
-    # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
-    db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
-    # 每批一个病例且不打乱；num_workers=1 用一个子进程读取 H5。
-    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
-    # 记录病例级迭代总数。
-    logging.info("{} test iterations per epoch".format(len(testloader)))
-    # eval 模式固定 BatchNorm 统计并关闭 Dropout 随机性。
-    model.eval()
-    # 第一次加 NumPy 数组后，metric_list 会成为 [8,4]：8 类 x 4 指标。
-    metric_list = 0.0
-    # 统计现有 Synapse 测试函数的病例级端到端耗时，并由 test_single_volume
-    # 内部累计每张切片的实际模型 forward 时间；不改变预测或指标计算。
-    benchmark = getattr(args, "benchmark", None)
-    # 逐病例迭代；tqdm 包装 enumerate 显示测试进度。
-    for i_batch, sampled_batch in tqdm(enumerate(testloader)):
-        # 取得病例张量最后两个空间维；h、w 后续未使用，属于保留调试变量。
-        h, w = sampled_batch["image"].size()[2:]
-        # image/label 通常 [1,D,H,W]；case_name 从 batch 的单元素字符串列表取出。
-        image, label, case_name = sampled_batch["image"], sampled_batch["label"], sampled_batch['case_name'][0]
-        # test_single_volume 内部逐切片推理，返回 8 行，每行是 (Dice,HD95,Jaccard,ASD)。
-        # 网络四个输出中只取 P[-1]；softmax 将 9 通道 logits 变概率，argmax 选像素类别。
-        synchronize(next(model.parameters()).device)
-        end_to_end_start = time.perf_counter()
-        metric_i = test_single_volume(image, label, model, classes=args.num_classes,
-                                      patch_size=[args.img_size, args.img_size],
-                                      # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
-                                      test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
-                                      benchmark=benchmark)
-        # 把当前 [8,4] 指标矩阵加到跨病例累计值。
-        metric_list += np.array(metric_i)
+def inference(args,model,test_save_path=None,result_dir=None):
+    dataset=args.Dataset(base_dir=args.volume_path,split="test_vol",list_dir=args.list_dir,nclass=args.num_classes)
+    if not len(dataset):raise ValueError("Synapse test list is empty")
+    loader=DataLoader(dataset,batch_size=1,shuffle=False,num_workers=0)
+    report=Report(result_dir,"Synapse",["background",*classes])
+    rows=[]
+    benchmark=getattr(args,"benchmark",None)
+    for sample in loader:
+        device=next(model.parameters()).device
+        synchronize(device);started=time.perf_counter()
+        case,image,p,g,matrices,conf=predict_case(sample,model,args.num_classes,args.img_size,benchmark)
+        dice=case_dice(matrices,args.num_classes)
+        values=full_case(case,p,g,matrices,conf,dice,report)
+        rows.append(case_row(case,values))
+        if test_save_path is not None:
+            export_case(case,image,p,g,test_save_path,classes,bool(args.save_png),args.z_spacing)
         if benchmark is not None:
-            synchronize(next(model.parameters()).device)
-            benchmark.samples += 1
-            benchmark.end_to_end_seconds += time.perf_counter() - end_to_end_start
-        # 先沿类别维求当前病例的 4 项宏平均并写日志。
-        logging.info('idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i_batch, case_name,
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[0],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[1],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[2],
-                                                                                               np.mean(metric_i,
-                                                                                                       axis=0)[3]))
-    # 除以病例数，得到每个器官跨病例平均指标，形状仍为 [8,4]。
-    metric_list = metric_list / len(db_test)
-    # 遍历前景类别编号 1..num_classes-1；不计算背景类别 0。
-    for i in range(1, args.num_classes):
-        # metric_list 的第 i-1 行对应标签 i，classes 同样用 i-1 取器官名。
-        logging.info('Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f' % (i, classes[i - 1],
-                                                                                                   metric_list[i - 1][
-                                                                                                       0],
-                                                                                                   metric_list[i - 1][
-                                                                                                       1],
-                                                                                                   metric_list[i - 1][
-                                                                                                       2],
-                                                                                                   metric_list[i - 1][
-                                                                                                       3]))
-    # 再对 8 个器官求平均，取第 0 列得到总体 mean Dice。
-    performance = np.mean(metric_list, axis=0)[0]
-    # 第 1 列是总体 mean HD95，单位取决于 utils 中度量和体素间距设置。
-    mean_hd95 = np.mean(metric_list, axis=0)[1]
-    # 第 2 列是总体 mean Jaccard/IoU。
-    mean_jacard = np.mean(metric_list, axis=0)[2]
-    # 第 3 列是总体 mean ASD（平均表面距离）。
-    mean_asd = np.mean(metric_list, axis=0)[3]
-    # 记录最终四项宏平均结果。
-    logging.info(
-        'Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f' % (
-            performance, mean_hd95, mean_jacard, mean_asd))
-    # 函数只返回状态字符串，真正数值保存在日志中。
-    return "Testing Finished!"
+            synchronize(device);benchmark.samples+=1
+            benchmark.end_to_end_seconds+=time.perf_counter()-started
+        logging.info("CASE_COMPLETE %s Dice=%.6f HD95=%.6f IoU=%.6f ASSD=%.6f",case,*values.mean(axis=0))
+        del image,p,g,matrices,conf
+    summary=summarize(rows)
+    report.finish()
+    for name,values in zip(classes,summary["per_class"]):
+        logging.info("ORGAN_MEAN %s Dice=%.6f HD95=%.6f IoU=%.6f ASSD=%.6f",name,*values)
+    logging.info("OVERALL Dice=%.6f HD95=%.6f IoU=%.6f ASSD=%.6f",
+                 *(summary[k] for k in ("mean_dice","mean_hd95","mean_iou","mean_asd")))
+    with open(os.path.join(result_dir,"metrics_summary.json"),"w",encoding="utf-8") as stream:
+        json.dump(summary,stream,ensure_ascii=False,indent=2)
+    with open(os.path.join(result_dir,"per_sample.csv"),"w",newline="",encoding="utf-8") as stream:
+        writer=csv.writer(stream)
+        writer.writerow(["case","label_id","organ","dice","hd95","iou","assd"])
+        for row in rows:
+            for k,v in enumerate(row["per_class"],1):
+                writer.writerow([row["case"],k,classes[k-1],*v])
+    return summary
 
 
-# 仅直接运行本文件时执行测试；import 时只定义参数、类别表和函数。
 if __name__ == "__main__":
 
     # 非确定性模式允许 cuDNN 搜索较快算法。
@@ -392,8 +364,9 @@ if __name__ == "__main__":
     if not os.path.isfile(snapshot):
         raise FileNotFoundError('Synapse checkpoint not found: {}'.format(snapshot))
     # torch.load 读取 state_dict，load_state_dict 默认 strict=True；没有 map_location，要求当前 CUDA 环境兼容。
-    state_dict = without_profiling_stats(torch.load(snapshot), model.state_dict().keys())
+    state_dict = without_profiling_stats(torch.load(snapshot,map_location='cpu'), model.state_dict().keys())
     model.load_state_dict(state_dict, strict=True)
+    del state_dict
     # 用实际加载的文件名标识该次测试，多个候选权重不会混淆。
     snapshot_name = os.path.basename(snapshot)
 
@@ -422,7 +395,7 @@ if __name__ == "__main__":
     logging.info(snapshot_name)
 
     # 当前 is_savenii 因 default=True 实际总会进入该分支。
-    if args.is_savenii:
+    if args.is_savenii and args.save_nii:
         # 预测结果保存在本次运行目录内。
         args.test_save_dir = os.path.join(output_dir, "predictions")
         # 传给逐病例推理函数的实际预测目录。
@@ -439,14 +412,14 @@ if __name__ == "__main__":
     reset_peak_memory(next(model.parameters()).device)
     benchmark_env = log_environment(logging, next(model.parameters()).device)
     _, total_test_seconds = timed_call(
-        lambda: inference(args, model, test_save_path),
+        lambda: inference(args, model, test_save_path, output_dir),
         next(model.parameters()).device,
     )
     logging.info("SYNAPSE_TEST_TOTAL elapsed_seconds=%.4f checkpoint=%s",
                  total_test_seconds, snapshot)
     evaluation_peak_memory = peak_memory_mb(next(model.parameters()).device)
     benchmark_input = args.benchmark.first_forward_input
-    if benchmark_input is not None:
+    if benchmark_input is not None and args.repeat_benchmark:
         args.benchmark.repeated_forward = benchmark_repeated_forward(
             lambda: model(benchmark_input), benchmark_input.device,
             benchmark_input.shape)
