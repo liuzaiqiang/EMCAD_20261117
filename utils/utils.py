@@ -481,7 +481,7 @@ def calculate_dice_percase(pred, gt):
 # 当前实现有几个必须知道的运行前提：函数内部硬编码 .cuda()，所以没有 CUDA 时即使调用方选择 CPU 也会失败；
 # net.eval() 在每张切片循环内重复调用，语义正确但有少量额外开销；
 def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None,
-                       case=None, z_spacing=1, class_names=None, benchmark=None, save_png=True):
+                       case=None, z_spacing=1, class_names=None, benchmark=None, save_png=True, confusion_out=None):
     # DataLoader 增加了 batch 维；去掉 batch 后搬到 CPU、断开计算图并转为 NumPy。
     # 评估函数不需要继续建立 autograd 图；detach() 解除历史计算图引用，cpu() 让后面的 NumPy、SciPy 和 SimpleITK 接口可以使用。若传入的是 [D,H,W] 而不是[1,D,H,W]，squeeze(0) 仍可能误删深度维，调用方必须保持约定的 batch 形状。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
@@ -626,6 +626,9 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
         # 从 1 开始是有意跳过背景：医学分割报告通常关心器官/病灶前景，背景面积很大，纳入平均会掩盖前景分割质量。
         # 将多类别图转成第 i 类二值掩膜后计算指标。
         logging.info("SYNAPSE_CASE_METRIC_ORGAN case=%s label=%d", case, i)
+        if confusion_out is not None:
+            from utils.confusion_counts import confusion_counts
+            confusion_out.append(confusion_counts(prediction == i, label == i))
         metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
 
     # 指定输出目录时，额外保存 CT、预测和真值 NIfTI 体数据。

@@ -178,6 +178,7 @@ else:
 
 # 整个测试集推理函数；test_save_path 控制 NIfTI/PNG 输出位置。
 def inference(args, model, test_save_path=None, result_dir=None):
+    from utils.confusion_counts import KEYS, sum_counts, format_counts, count_dict
     # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
     # 每次只加载一个完整病例，避免额外预取大体积占用 RAM 或共享内存。
@@ -205,16 +206,17 @@ def inference(args, model, test_save_path=None, result_dir=None):
         synchronize(next(model.parameters()).device)
         end_to_end_start = time.perf_counter()
         prediction_before = benchmark.prediction_seconds if benchmark is not None else 0.0
+        confusion = []
         metric_i = test_single_volume(image, label, model, classes=args.num_classes,
                                       patch_size=[args.img_size, args.img_size],
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
                                       test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
-                                      benchmark=benchmark, save_png=args.save_png)
+                                      benchmark=benchmark, save_png=args.save_png, confusion_out=confusion)
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
         case_means.append((case_name, np.mean(metric_i, axis=0).tolist()))
         for label_id, values in enumerate(metric_i, 1):
-            rows.append((case_name, label_id, classes[label_id-1], *map(float, values)))
+            rows.append((case_name, label_id, classes[label_id-1], *map(float, values), *confusion[label_id-1]))
         if benchmark is not None:
             synchronize(next(model.parameters()).device)
             case_seconds = time.perf_counter() - end_to_end_start
@@ -232,12 +234,12 @@ def inference(args, model, test_save_path=None, result_dir=None):
     overall = np.mean(metric_list, axis=0)
     fmt = lambda v: "dice={:.6f} hd95={:.6f} iou={:.6f} assd={:.6f}".format(*v)
     report = ["========== SYNAPSE TEST METRICS REPORT ==========", "Dice/IoU are fractions; distances in voxel-grid units.", "PART 1: PER CASE MEAN"]
-    report.extend("CASE_MEAN case={} {}".format(case, fmt(values)) for case, values in case_means)
+    report.extend("CASE_MEAN case={} {} {}".format(case, fmt(values), format_counts(sum_counts([row[-4:] for row in rows if row[0] == case]))) for case, values in case_means)
     report.append("PART 2: PER CASE PER ORGAN")
-    report.extend("CASE_ORGAN case={} class_id={} organ={} {}".format(case, label_id, organ, fmt(values)) for case,label_id,organ,*values in rows)
+    report.extend("CASE_ORGAN case={} class_id={} organ={} {} {}".format(case, label_id, organ, fmt(values[:4]), format_counts(values[4:])) for case,label_id,organ,*values in rows)
     report.append("PART 3: PER ORGAN MEAN")
-    report.extend("ORGAN_MEAN class_id={} organ={} {}".format(i,organ,fmt(values)) for i,(organ,values) in enumerate(zip(classes,metric_list),1))
-    report.extend(["PART 4: OVERALL MEAN", "OVERALL_MEAN " + fmt(overall),
+    report.extend("ORGAN_MEAN class_id={} organ={} {} {}".format(i,organ,fmt(values),format_counts(sum_counts([row[-4:] for row in rows if row[1] == i]))) for i,(organ,values) in enumerate(zip(classes,metric_list),1))
+    report.extend(["PART 4: OVERALL MEAN", "OVERALL_MEAN " + fmt(overall) + " " + format_counts(sum_counts([row[-4:] for row in rows])),
                    "Testing performance in best val model: mean_dice : %f mean_hd95 : %f, mean_jacard : %f mean_asd : %f" % tuple(overall),
                    "========== END SYNAPSE TEST METRICS REPORT =========="])
     # Store raw numerical results even when no NIfTI/PNG export was requested.
@@ -245,14 +247,17 @@ def inference(args, model, test_save_path=None, result_dir=None):
         names = ("dice", "hd95_grid", "iou", "assd_grid")
         with open(os.path.join(result_dir, "case_metrics.csv"), "w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
-            writer.writerow(("case","class_id","organ",*names))
+            writer.writerow(("case","class_id","organ",*names,*KEYS))
             writer.writerows(rows)
         with open(os.path.join(result_dir, "test_summary.json"), "w", encoding="utf-8") as stream:
             json.dump({"cases": len(case_means), "distance_unit": "voxel_grid",
                        "overall": dict(zip(names,overall.tolist())),
+                       "overall_confusion": count_dict(sum_counts([row[-4:] for row in rows])),
+                       "per_case_confusion": {case: count_dict(sum_counts([row[-4:] for row in rows if row[0] == case])) for case,_ in case_means},
+                       "per_organ_confusion": {organ: count_dict(sum_counts([row[-4:] for row in rows if row[2] == organ])) for organ in classes},
                        "per_case": {case:dict(zip(names,values)) for case,values in case_means},
                        "per_organ": {organ:dict(zip(names,values.tolist())) for organ,values in zip(classes,metric_list)},
-                       "per_case_organ": [dict(case=case,class_id=i,organ=organ,**dict(zip(names,values))) for case,i,organ,*values in rows]},
+                       "per_case_organ": [dict(case=case,class_id=i,organ=organ,**dict(zip(names,values[:4])), **count_dict(values[4:])) for case,i,organ,*values in rows]},
                       stream, ensure_ascii=False, indent=2, allow_nan=False)
     logging.info("\n%s", "\n".join(report))
     # 函数只返回状态字符串，真正数值保存在日志中。

@@ -625,6 +625,7 @@ def main():
             # 使用实际数据集名称显示进度，Cell 通过通用入口评估时不会误标成 Polyp。
             description="{} {}".format(args.dataset_name, args.split),
             benchmark=benchmark,
+            include_confusion=True,
         )
         synchronize(device)
         total_test_seconds = time.perf_counter() - total_test_start
@@ -682,6 +683,15 @@ def main():
     log_json(logging, "BENCHMARK_INFERENCE", benchmark_result)
 
     # 保存逐图 rows、宏平均 mean_row 和总体标准差 std_row。
+    from utils.confusion_counts import KEYS, format_counts
+    confusion_total = {key: sum(int(row[key]) for row in rows) for key in KEYS}
+    mean_row.update(confusion_total)  # count columns are totals, not macro means
+    std_row.update({key: "" for key in KEYS})
+    report_lines = ["========== TEST TARGET METRICS (integer full-mask counts) =========="]
+    for row in rows:
+        report_lines.append("CASE_TARGET dataset={} sample={} dice={:.6f} iou={:.6f} hd95={} assd={} {}".format(args.dataset_name, row["case_name"], row["dice"], row["iou"], row["hd95"], row["assd"], format_counts([row[k] for k in KEYS])))
+    report_lines.append("DATASET_TARGET dataset={} dice={:.6f} iou={:.6f} {}".format(args.dataset_name, mean_row["dice"], mean_row["iou"], format_counts([confusion_total[k] for k in KEYS])))
+    logging.info("\n%s", "\n".join(report_lines))
     write_metrics_csv(
         # CSV 目标路径。
         output_csv,
@@ -717,7 +727,8 @@ def main():
         # 实际二值阈值。
         "threshold": args.threshold,
         # 按图像宏平均后的指标。
-        "macro_mean": mean_row,
+        "macro_mean": {key: value for key, value in mean_row.items() if key not in KEYS},
+        "confusion_total": confusion_total,
         # 按图像计算的总体标准差。
         "macro_std": std_row,
         # 明确报告中的统计与空掩膜处理规则，避免只看数值却误解定义。

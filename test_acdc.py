@@ -176,6 +176,7 @@ def resolve_device(requested):
 # 将 rows 写入 CSV。输入 rows 的最后一行通常是 case_name='MEAN' 的总体汇总。
 def write_csv(path, rows):
     # 第一列总是病例名。
+    from utils.confusion_counts import KEYS
     fieldnames = ["case_name"]
     # 依次为 RV、MYO、LV 构造四项指标列。
     for class_name in ACDC_CLASS_NAMES:
@@ -188,6 +189,8 @@ def write_csv(path, rows):
             # extend 调用结束。
         )
     # 最后追加 mean_dice、mean_hd95、mean_jaccard、mean_asd。
+    for class_name in ACDC_CLASS_NAMES:
+        fieldnames.extend(class_name + "_" + key for key in KEYS)
     fieldnames.extend("mean_" + name for name in METRIC_NAMES)
     fieldnames.extend(("prediction_seconds", "evaluation_seconds"))
     # 写模式覆盖同名旧 CSV；newline='' 避免 Windows 空白行。
@@ -202,6 +205,7 @@ def write_csv(path, rows):
 
 # 测试总控：检查输入、加载模型、逐病例推理、聚合指标并保存结果。
 def main():
+    from utils.confusion_counts import KEYS, confusion_counts, format_counts
     # 读取命令行配置。
     args = parse_args()
     # 列出测试前必须存在的 checkpoint、测试目录和划分清单。
@@ -359,6 +363,10 @@ def main():
                     row["{}_{}".format(class_name, metric_name)] = value
                     # 同时追加到跨病例逐类累计列表。
                     class_accumulator[class_index][metric_name].append(value)
+                counts = confusion_counts(prediction == class_index, label == class_index)
+                row.update({class_name + "_" + key: value for key, value in zip(KEYS, counts)})
+                logging.info("CASE_ORGAN case=%s organ=%s %s %s", case_name, class_name,
+                             " ".join("{}={:.6f}".format(k, per_class[class_index][k]) for k in METRIC_NAMES), format_counts(counts))
             # 把病例宏平均四项指标写到 mean_* 列。
             for metric_name in METRIC_NAMES:
                 # 例如 mean_dice。
@@ -450,6 +458,13 @@ def main():
             # 转换结束。
         )
     # 把汇总行追加在 CSV 最后一行。
+    for class_name in ACDC_CLASS_NAMES:
+        for key in KEYS:
+            field = class_name + "_" + key
+            summary[field] = sum(int(row[field]) for row in rows)
+        logging.info("ORGAN_MEAN organ=%s %s %s", class_name,
+                     " ".join("{}={:.6f}".format(k, summary[class_name + "_" + k]) for k in METRIC_NAMES),
+                     format_counts([summary[class_name + "_" + key] for key in KEYS]))
     rows.append(summary)
     # 写出 CSV。
     write_csv(output_csv, rows)

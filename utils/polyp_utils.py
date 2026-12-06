@@ -310,7 +310,7 @@ def supervised_structure_loss(outputs, mask, supervision):
     return loss
 
 
-def binary_metrics(prediction, target, compute_surface=True):
+def binary_metrics(prediction, target, compute_surface=True, include_confusion=False):
     # 统一转为布尔数组：非零视为前景，零视为背景；后续逻辑不再使用概率值。
     prediction = np.asarray(prediction, dtype=bool)
     target = np.asarray(target, dtype=bool)
@@ -457,6 +457,7 @@ def binary_metrics(prediction, target, compute_surface=True):
 
     # 返回逐病例完整指标和诊断字段；所有区域指标显式转成 Python float，便于 CSV 序列化。
     return {
+        **({"TP": tp, "TN": tn, "FP": fp, "FN": fn} if include_confusion else {}),
         "dice": float(dice),
         "iou": float(iou),
         "sensitivity": float(sensitivity),
@@ -569,6 +570,7 @@ def evaluate_loader(
         compute_surface=True,
         description="Polyp evaluation",
         benchmark=None,
+        include_confusion=False,
 ):
     # 只有请求输出目录时才创建文件夹；纯指标评估不会写预测图。
     if output_dir:
@@ -728,6 +730,7 @@ def evaluate_loader(
                     prediction,
                     target,
                     compute_surface=compute_surface,
+                    include_confusion=include_confusion,
                 )
 
                 # 保留文件名作为病例主键，并展开所有指标字段。
@@ -824,6 +827,7 @@ def write_metrics_csv(
     )
 
     # 列顺序固定，保证不同实验生成的 CSV 可以直接纵向或横向比较。
+    from utils.confusion_counts import KEYS
     fieldnames = [
         "case_name",
         *TEST_METRIC_NAMES,
@@ -832,6 +836,7 @@ def write_metrics_csv(
         "gt_foreground_pixels",
         "prediction_seconds",
         "evaluation_seconds",
+        *(KEYS if rows and all(key in rows[0] for key in KEYS) else ()),
     ]
 
     # newline="" 避免 Windows csv.writer 产生额外空行，UTF-8 保留非 ASCII 病例名。
