@@ -36,8 +36,15 @@ def add_topk_entry(board, entry, topk):
     return ranked[:topk], ranked[topk:]
 
 
-def candidate_checkpoint_name(epoch, dice_fraction, hd95):
+def candidate_checkpoint_name(epoch, dice_fraction, hd95, organ_dice=None, role=None):
     if epoch < 1 or not math.isfinite(dice_fraction) or not math.isfinite(hd95):
         raise ValueError("Invalid Synapse candidate checkpoint metrics")
-    return "epoch_{:03d}_valdice_{:.4f}_valhd95_{:.4f}.pth".format(
-        epoch, dice_fraction * 100, hd95)
+    if organ_dice is None:
+        return "epoch_{:03d}_valdice_{:.4f}_valhd95_{:.4f}.pth".format(epoch,dice_fraction*100,hd95)
+    scores=list(organ_dice)
+    if not scores or any(not math.isfinite(v) or not 0<=v<=1 for v in scores):
+        raise ValueError("Invalid Synapse organ Dice")
+    names=("Aorta","GB","KL","KR","Liver","PC","SP","SM") if len(scores)==8 else tuple("C{}".format(i) for i in range(1,len(scores)+1))
+    if role not in (None,"best","last"):raise ValueError("Invalid checkpoint role")
+    return (role+"_" if role else "")+"epoch_{:03d}_dice{:.2f}_hd95{:.2f}_".format(epoch,dice_fraction*100,hd95)+"_".join(
+        "{}{:.2f}".format(name,score*100) for name,score in zip(names,scores))+".pth"
