@@ -481,7 +481,7 @@ def calculate_dice_percase(pred, gt):
 # 当前实现有几个必须知道的运行前提：函数内部硬编码 .cuda()，所以没有 CUDA 时即使调用方选择 CPU 也会失败；
 # net.eval() 在每张切片循环内重复调用，语义正确但有少量额外开销；
 def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_save_path=None,
-                       case=None, z_spacing=1, class_names=None, benchmark=None, save_png=True, confusion_out=None):
+                       case=None, z_spacing=1, class_names=None, benchmark=None, save_png=True, confusion_out=None, research_report=None):
     # DataLoader 增加了 batch 维；去掉 batch 后搬到 CPU、断开计算图并转为 NumPy。
     # 评估函数不需要继续建立 autograd 图；detach() 解除历史计算图引用，cpu() 让后面的 NumPy、SciPy 和 SimpleITK 接口可以使用。若传入的是 [D,H,W] 而不是[1,D,H,W]，squeeze(0) 仍可能误删深度维，调用方必须保持约定的 batch 形状。
     image, label = image.squeeze(0).cpu().detach().numpy(), label.squeeze(0).cpu().detach().numpy()
@@ -506,6 +506,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     cmap = {k: cmaps[k] for k in sorted(cmaps.keys()) if k in my_colors[:classes - 1]}
     prediction_time_seconds = 0.0
     # 三维输入按 [D,H,W] 逐轴向切片送入二维 EMCAD 网络。
+    from research_diagnostics import Confidence,case_matrices,counts_from_matrix,pooled_author_metrics
+    confidence=Confidence(classes) if research_report is not None else None
     if len(image.shape) == 3:
         # 三维分支是病例级主要路径。此时 image/label 通常为 [D,H,W]；网络本身仍
         # 是二维模型，所以不能把整个 [D,H,W] 直接当作 [B,C,H,W] 输入。
@@ -554,7 +556,8 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             # 先在类别维 softmax，再 argmax 得到每像素类别索引，并去掉 batch 维。
             # softmax 把 logits 变成概率，argmax 再选概率最大的类别；由于只需要
             # 离散标签而不需要概率值，最后得到 [H,W] 的整数类别图。
-            out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+            prob=torch.softmax(outputs,dim=1)
+            out = torch.argmax(prob, dim=1).squeeze(0)
             # 搬回 CPU 并转 NumPy，供 SciPy 缩放和病例缓存写入。
             out = out.cpu().detach().numpy()
             # 若推理前调整过尺寸，就把离散类别图恢复到原始切片大小。
@@ -571,6 +574,11 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             # pred 的空间尺寸已经恢复为 x*y；赋值把本切片结果写到与标签同形状的
             # 三维缓存中，循环结束后 prediction 就是整个病例的预测标签体。
             prediction[ind] = pred
+            if confidence is not None:
+                conf=prob.amax(1)[0].cpu().numpy()
+                if x != patch_size[0] or y != patch_size[1]:
+                    conf=zoom(conf,(x/patch_size[0],y/patch_size[1]),order=0)
+                confidence.add(pred,label[ind],conf)
             if benchmark is not None:
                 synchronize(torch.device("cuda"))
                 prediction_time_seconds += time.perf_counter() - prediction_start
@@ -607,9 +615,11 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
             benchmark.forward_units += 1
         outputs = P[-1]
         # softmax 后按类别取最大概率索引。
-        out = torch.argmax(torch.softmax(outputs, dim=1), dim=1).squeeze(0)
+        prob=torch.softmax(outputs,dim=1)
+        out = torch.argmax(prob, dim=1).squeeze(0)
         # 去掉设备和计算图依赖，得到二维预测数组。
         prediction = out.cpu().detach().numpy()
+        if confidence is not None:confidence.add(prediction,label,prob.amax(1)[0].cpu().numpy())
         if benchmark is not None:
             synchronize(torch.device("cuda"))
             prediction_time_seconds += time.perf_counter() - prediction_start
@@ -621,17 +631,27 @@ def test_single_volume(image, label, net, classes, patch_size=[256, 256], test_s
     # prediction 和 label 都是整数类别图；prediction == i 会生成第 i 类的 bool
     # 掩膜，再由 calculate_metric_percase 计算一个 (Dice, HD95, Jaccard, ASD) 元组。
     metric_list = []
+    diag_rows=[]
+    matrices=case_matrices(prediction,label,classes) if research_report is not None else None
     # 背景不纳入论文常见的器官平均指标，故从类别 1 开始。
     for i in range(1, classes):
         # 从 1 开始是有意跳过背景：医学分割报告通常关心器官/病灶前景，背景面积很大，纳入平均会掩盖前景分割质量。
         # 将多类别图转成第 i 类二值掩膜后计算指标。
         logging.info("SYNAPSE_CASE_METRIC_ORGAN case=%s label=%d", case, i)
+        if matrices is not None:
+            counts=counts_from_matrix(matrices[0],i)
+            if confusion_out is not None:confusion_out.append(counts)
+            values,extra=pooled_author_metrics(prediction==i,label==i,counts)
+            metric_list.append(values)
+            diag_rows.append(dict(dice=values[0],hd95=values[1],surface_diagnostics=extra))
+            continue
         if confusion_out is not None:
             from utils.confusion_counts import confusion_counts
             confusion_out.append(confusion_counts(prediction == i, label == i))
         metric_list.append(calculate_metric_percase(prediction == i, label == i, synapse_surface=(classes == 9)))
 
     # 指定输出目录时，额外保存 CT、预测和真值 NIfTI 体数据。
+    if research_report is not None:research_report.add_case(case,prediction,label,diag_rows,matrices,confidence)
     if test_save_path is not None:
         logging.info("SYNAPSE_CASE_PHASE case=%s phase=nifti", case)
         # 逐个构造并释放 ITK 体数据，避免同时持有三个完整副本。

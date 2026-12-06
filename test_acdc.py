@@ -297,6 +297,8 @@ def main():
     }
     # medpy 距离指标使用 (z,y,x) 间距；平面内固定 1，z 取命令行参数。
     voxelspacing = (float(args.z_spacing), 1.0, 1.0)
+    from research_diagnostics import Report,Confidence,case_matrices,counts_from_matrix,pooled_author_metrics
+    research=Report(output_dir,'ACDC',['background']+list(ACDC_CLASS_NAMES),spacing=voxelspacing)
 
     # 整次测试耗时包含 DataLoader 取样、预测、指标和请求的文件导出。
     synchronize(device)
@@ -319,6 +321,7 @@ def main():
             # 按深度把切片分批送入二维 EMCAD；纯模型前向由 predict_volume 单独计时。
             synchronize(device)
             prediction_start = time.perf_counter()
+            confidence=Confidence(ACDC_NUM_CLASSES)
             prediction = predict_volume(
                 # 已加载权重并 eval 的模型。
                 model,
@@ -330,7 +333,7 @@ def main():
                 img_size=args.img_size,
                 # 每次推理的切片数。
                 batch_size=args.inference_batch_size,
-                benchmark=benchmark,
+                benchmark=benchmark, confidence=confidence, gt=label,
                 # 输出 [D,H,W] int16 类别编号。
             )
             synchronize(device)
@@ -338,17 +341,14 @@ def main():
             benchmark.prediction_seconds += case_prediction_seconds
             benchmark.prediction_samples += 1
             # 对 RV/MYO/LV 分别计算 Dice、HD95、Jaccard、ASD。
-            per_class = volume_metrics(
-                # 预测类别体。
-                prediction,
-                # 真值类别体。
-                label,
-                # 总类别数 4；函数内部 range(1,4) 跳过背景。
-                num_classes=ACDC_NUM_CLASSES,
-                # 距离指标采用真实/配置体素间距。
-                voxelspacing=voxelspacing,
-                # 指标调用结束。
-            )
+            matrices=case_matrices(prediction,label,ACDC_NUM_CLASSES)
+            per_class={}
+            diag_rows=[]
+            for class_id in range(1,ACDC_NUM_CLASSES):
+                values,extra=pooled_author_metrics(prediction==class_id,label==class_id,counts_from_matrix(matrices[0],class_id),spacing=voxelspacing)
+                per_class[class_id]=dict(zip(("dice","hd95","jaccard","asd"),values))
+                diag_rows.append(dict(dice=values[0],hd95=values[1],surface_diagnostics=extra))
+            research.add_case(case_name,prediction,label,diag_rows,matrices,confidence)
             # 对三个前景类逐指标做宏平均，返回四项指标字典。
             means = mean_metrics(per_class)
             # 当前 CSV 行先写病例名。
@@ -363,7 +363,7 @@ def main():
                     row["{}_{}".format(class_name, metric_name)] = value
                     # 同时追加到跨病例逐类累计列表。
                     class_accumulator[class_index][metric_name].append(value)
-                counts = confusion_counts(prediction == class_index, label == class_index)
+                counts = counts_from_matrix(matrices[0],class_index)
                 row.update({class_name + "_" + key: value for key, value in zip(KEYS, counts)})
                 logging.info("CASE_ORGAN case=%s organ=%s %s %s", case_name, class_name,
                              " ".join("{}={:.6f}".format(k, per_class[class_index][k]) for k in METRIC_NAMES), format_counts(counts))
@@ -468,6 +468,7 @@ def main():
     rows.append(summary)
     # 写出 CSV。
     write_csv(output_csv, rows)
+    research.finish()
 
     benchmark_input = benchmark.first_forward_input
     if benchmark_input is not None:

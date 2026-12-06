@@ -595,6 +595,9 @@ def main():
 
     # 对整个 loader 做逐图评估，并可选保存掩膜/概率图。
     synchronize(device)
+    from research_diagnostics import Report
+    target_name="lesion" if args.dataset_name in ("ISIC2017","ISIC2018","BUSI") else "polyp"
+    research=Report(output_dir,args.dataset_name,["background",target_name])
     with run_phase("test", args.dataset_name, split=args.split, model=model):
         total_test_start = time.perf_counter()
         rows, mean_row, std_row = evaluate_loader(
@@ -626,6 +629,7 @@ def main():
             description="{} {}".format(args.dataset_name, args.split),
             benchmark=benchmark,
             include_confusion=True,
+            research_report=research,
         )
         synchronize(device)
         total_test_seconds = time.perf_counter() - total_test_start
@@ -692,6 +696,7 @@ def main():
         report_lines.append("CASE_TARGET dataset={} sample={} dice={:.6f} iou={:.6f} hd95={} assd={} {}".format(args.dataset_name, row["case_name"], row["dice"], row["iou"], row["hd95"], row["assd"], format_counts([row[k] for k in KEYS])))
     report_lines.append("DATASET_TARGET dataset={} dice={:.6f} iou={:.6f} {}".format(args.dataset_name, mean_row["dice"], mean_row["iou"], format_counts([confusion_total[k] for k in KEYS])))
     logging.info("\n%s", "\n".join(report_lines))
+    research.finish()
     write_metrics_csv(
         # CSV 目标路径。
         output_csv,

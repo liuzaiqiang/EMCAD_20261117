@@ -103,6 +103,8 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
     # 随后，代码通过 np.mean(metric_list, axis=0) 对该数组沿类别维度再次求均值，得到所有前景类别的总体宏平均 Dice，用作模型 checkpoint 选择的依据。
     performance = np.mean(metric_list, axis=0)
     if validation_csv is not None and epoch is not None:
+        from research_diagnostics import append_epoch
+        append_epoch(os.path.dirname(validation_csv),epoch,["aorta","gallbladder","left kidney","right kidney","liver","pancreas","spleen","stomach"],metric_list,scope="shared_test_vol")
         file_exists = os.path.exists(validation_csv)
         with open(validation_csv, "a", newline="", encoding="utf-8") as stream:
             fieldnames = ["epoch", "mean_dice"]

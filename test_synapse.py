@@ -179,6 +179,8 @@ else:
 # 整个测试集推理函数；test_save_path 控制 NIfTI/PNG 输出位置。
 def inference(args, model, test_save_path=None, result_dir=None):
     from utils.confusion_counts import KEYS, sum_counts, format_counts, count_dict
+    from research_diagnostics import Report
+    research=Report(result_dir,'Synapse',['background']+list(classes)) if result_dir is not None else None
     # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
     # 每次只加载一个完整病例，避免额外预取大体积占用 RAM 或共享内存。
@@ -211,7 +213,7 @@ def inference(args, model, test_save_path=None, result_dir=None):
                                       patch_size=[args.img_size, args.img_size],
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
                                       test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
-                                      benchmark=benchmark, save_png=args.save_png, confusion_out=confusion)
+                                      benchmark=benchmark, save_png=args.save_png, confusion_out=confusion, research_report=research)
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
         case_means.append((case_name, np.mean(metric_i, axis=0).tolist()))
@@ -261,6 +263,7 @@ def inference(args, model, test_save_path=None, result_dir=None):
                       stream, ensure_ascii=False, indent=2, allow_nan=False)
     logging.info("\n%s", "\n".join(report))
     # 函数只返回状态字符串，真正数值保存在日志中。
+    if research is not None:research.finish()
     return "Testing Finished!"
 
 

@@ -310,7 +310,7 @@ def supervised_structure_loss(outputs, mask, supervision):
     return loss
 
 
-def binary_metrics(prediction, target, compute_surface=True, include_confusion=False):
+def binary_metrics(prediction, target, compute_surface=True, include_confusion=False, surface_out=None):
     # 统一转为布尔数组：非零视为前景，零视为背景；后续逻辑不再使用概率值。
     prediction = np.asarray(prediction, dtype=bool)
     target = np.asarray(target, dtype=bool)
@@ -433,20 +433,27 @@ def binary_metrics(prediction, target, compute_surface=True, include_confusion=F
     ):
         # MedPy hd95 计算双向表面距离的第95百分位。
         # 论文补充 Eq.(14) 的排版更接近普通最大 Hausdorff 距离；这里实现的是指标名称所指的真正 HD95。
-        hd95 = float(
-            metric.binary.hd95(
-                prediction,
-                target,
+        if surface_out is not None:
+            from research_diagnostics import surface_bundle
+            da,db,extra=surface_bundle(prediction,target)
+            hd95=extra["hd95_grid"]
+            assd=float(np.concatenate([da,db]).mean())
+            surface_out.update(extra)
+        else:
+            hd95 = float(
+                metric.binary.hd95(
+                    prediction,
+                    target,
+                )
             )
-        )
-        # ASSD 是预测表面和真值表面之间的双向平均对称表面距离，论文表格未把它列为主要二分类指标。
-        assd = float(
-            metric.binary.assd(
-                prediction,
-                target,
+            # ASSD 是预测表面和真值表面之间的双向平均对称表面距离，论文表格未把它列为主要二分类指标。
+            assd = float(
+                metric.binary.assd(
+                    prediction,
+                    target,
+                )
             )
-        )
-    # 双方均为空时视作表面完全一致，距离置 0。
+        # 双方均为空时视作表面完全一致，距离置 0。
     elif (
             compute_surface
             and not prediction_nonempty
@@ -571,6 +578,7 @@ def evaluate_loader(
         description="Polyp evaluation",
         benchmark=None,
         include_confusion=False,
+        research_report=None,
 ):
     # 只有请求输出目录时才创建文件夹；纯指标评估不会写预测图。
     if output_dir:
@@ -700,6 +708,7 @@ def evaluate_loader(
                 # per-image min-max normalization before thresholding.
                 # 这是逐图动态范围拉伸，不是模型 Sigmoid 的组成部分，也不是校准概率。
                 # EMCAD 本地论文没有给出该归一化公式；它会让同一个固定阈值具有“图内相对阈值”的含义。
+                raw_probability=probability if research_report is not None else None
                 probability = (
                                       probability - probability.min()
                               ) / (
@@ -726,11 +735,12 @@ def evaluate_loader(
                 )
 
                 # 区域指标始终计算；HD95/ASSD 是否计算由 compute_surface 控制。
+                surface_extra={} if research_report is not None else None
                 metrics = binary_metrics(
                     prediction,
                     target,
                     compute_surface=compute_surface,
-                    include_confusion=include_confusion,
+                    include_confusion=include_confusion, surface_out=surface_extra,
                 )
 
                 # 保留文件名作为病例主键，并展开所有指标字段。
@@ -742,6 +752,12 @@ def evaluate_loader(
                 )
 
                 # 请求输出时把布尔预测转换为 OpenCV 可写的 0/255 单通道图像。
+                if research_report is not None:
+                    from research_diagnostics import Confidence
+                    tp,tn,fp,fn=(metrics[k] for k in ("TP","TN","FP","FN"))
+                    confidence=Confidence(2)
+                    confidence.add(prediction,target,np.where(prediction,raw_probability,1-raw_probability))
+                    research_report.add_case(name,prediction,target,[dict(dice=metrics["dice"],hd95=metrics["hd95"],surface_diagnostics=surface_extra)],(np.array([[tn,fp],[fn,tp]],dtype=np.int64),None),confidence)
                 if output_dir:
                     prediction_image = (
                             prediction.astype(np.uint8) * 255

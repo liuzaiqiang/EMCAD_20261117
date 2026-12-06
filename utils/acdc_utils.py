@@ -197,7 +197,7 @@ def load_checkpoint(model, checkpoint_path):
 
 
 # 对一个 [D,H,W] ACDC 体数据按切片批量推理并重组为三维类别图。
-def predict_volume(model, image, device, img_size, batch_size=8, benchmark=None):
+def predict_volume(model, image, device, img_size, batch_size=8, benchmark=None, confidence=None, gt=None):
     # 统一为 float32 NumPy，避免后续 from_numpy 使用不受支持或过高精度类型。
     image = np.asarray(image, dtype=np.float32)
     # 本函数只接受深度、高、宽三维体。
@@ -259,6 +259,10 @@ def predict_volume(model, image, device, img_size, batch_size=8, benchmark=None)
                 )
             # 在类别通道取最大 logit，转 CPU NumPy并加入深度批次列表。
             predictions.append(torch.argmax(logits, dim=1).cpu().numpy())
+            if confidence is not None:
+                c=logits.softmax(1).amax(1).cpu().numpy()
+                for offset,(p,prob) in enumerate(zip(predictions[-1],c)):
+                    confidence.add(p,gt[start+offset],prob)
     # 沿深度轴拼接批次，最终以 int16 返回 [D,H,W] 类别编号体。
     return np.concatenate(predictions, axis=0).astype(np.int16)
 

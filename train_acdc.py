@@ -271,6 +271,8 @@ def validate(args, model, device, csv_path, epoch):
         raise RuntimeError("ACDC validation produced no volumes")
     # 将本 epoch 所有病例明细追加进 validation_metrics.csv。
     append_validation_csv(csv_path, epoch, rows)
+    from research_diagnostics import append_epoch
+    append_epoch(os.path.dirname(csv_path),epoch,['RV','MYO','LV'],[float(np.mean([row[k+'_dice'] for row in rows])) for k in ('RV','MYO','LV')],scope='validation_author')
     # 对病例 mean_dice 再取平均，作为验证集模型选择指标。
     return float(np.mean([row["mean_dice"] for row in rows]))
 
