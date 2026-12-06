@@ -78,7 +78,7 @@ def inference(args, model, best_performance, validation_csv, epoch, cache_dir):
         dice=case_dice(matrices,args.num_classes)
         scores.append(dice)
         paths.append(cache_case(cache_dir,i,case,p,g,matrices,confidence,dice))
-        del image,p,g,matrices,confidence
+        del sample,image,p,g,matrices,confidence
     per_class=np.asarray(scores).mean(axis=0)
     performance=float(per_class.mean())
     with open(validation_csv,"a",newline="",encoding="utf-8") as stream:
@@ -409,7 +409,7 @@ def trainer_synapse(args, model, snapshot_path):
             (performance,paths),basic_elapsed=timed_call(
                 lambda: inference(args,model,best_performance,validation_csv,epoch,cache_dir),device)
             basic_evaluation_seconds+=basic_elapsed
-            record_synapse_evaluation_time(evaluation_timing_csv,epoch,"dice_only",basic_elapsed,
+            record_synapse_evaluation_time(evaluation_timing_csv,epoch,"dice_and_cache",basic_elapsed,
                 basic_evaluation_seconds,full_evaluation_count,full_evaluation_seconds)
             is_best=is_new_best_dice(performance,best_performance)
             enter_topk=args.synapse_topk_enabled==1 and should_enter_topk(
@@ -463,8 +463,8 @@ def trainer_synapse(args, model, snapshot_path):
         # The next epoch explicitly restores model.train().
 
     logging.info(
-        "SYNAPSE_EVALUATION_SUMMARY epochs=%d dice_only_count=%d "
-        "dice_only_total_seconds=%.4f full_evaluation_count=%d "
+        "SYNAPSE_EVALUATION_SUMMARY epochs=%d dice_and_cache_count=%d "
+        "dice_and_cache_total_seconds=%.4f full_evaluation_count=%d "
         "full_evaluation_total_seconds=%.4f",
         max_epoch, max_epoch, basic_evaluation_seconds,
         full_evaluation_count, full_evaluation_seconds,

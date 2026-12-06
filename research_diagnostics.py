@@ -192,6 +192,10 @@ class Report:
                      count_unit="voxel" if g.ndim==3 else "pixel",
                      dice_author=finite(base.get("dice")),hd95_author=finite(base.get("hd95")))
             row.update(region_fields(counts_from_matrix(m,k)))
+            row["iou_author"]=finite(base.get("iou"))
+            row["assd_author"]=finite(base.get("assd"))
+            unit="volume_voxels" if g.ndim==3 else "area_pixels"
+            row["gt_"+unit]=row["gt_count"];row["pred_"+unit]=row["pred_count"]
             row.update(geometry_fields(p==k,g==k));row.update(base.get("surface_diagnostics") or {})
             if confidence is not None:row.update(confidence.fields(k))
             row["confidence_available"]=confidence is not None
@@ -241,7 +245,7 @@ class Report:
         for case in self.case_matrices:
             records=[x for x in self.rows if x["case"]==case["case"]]
             item=dict(case=case["case"],organs=len(records))
-            for key in ("dice_author","dice_unified","hd95_author","hd95_grid","precision","recall","nsd_boundary_voxel"):
+            for key in ("dice_author","dice_unified","hd95_author","hd95_grid","iou_author","assd_author","precision","recall","nsd_boundary_voxel"):
                 item[key]=distribution([x.get(key) for x in records])["mean"]
             case_summary.append(item)
         write_csv(self.path/"per_case_summary.csv",case_summary)

@@ -79,7 +79,7 @@ def full_case(case,p,g,matrices,conf,dice,report):
     for k,d in enumerate(dice,1):
         logging.info("SYNAPSE_CASE_METRIC_ORGAN case=%s label=%d",case,k)
         v,extra=pooled_author_metrics(p==k,g==k,counts_from_matrix(matrices[0],k),known_dice=d)
-        values.append(v);rows.append(dict(dice=v[0],hd95=v[1],surface_diagnostics=extra))
+        values.append(v);rows.append(dict(dice=v[0],hd95=v[1],iou=v[2],assd=v[3],surface_diagnostics=extra))
     report.add_case(case,p,g,rows,matrices,conf)
     return np.asarray(values,dtype=np.float64)
 

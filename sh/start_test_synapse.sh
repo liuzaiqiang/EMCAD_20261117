@@ -53,6 +53,11 @@ for flag in "$SAVE_PNG" "$SAVE_NII" "$REPEAT_BENCHMARK"; do
   [[ "$flag" =~ ^[01]$ ]] || { echo "[ERROR] export/benchmark flags must be 0 or 1"; exit 1; }
 done
 export MPLBACKEND=Agg
+# Avoid native CPU thread multiplication across concurrent independent tests.
+TEST_CPU_THREADS="${TEST_CPU_THREADS:-1}"
+[[ "$TEST_CPU_THREADS" =~ ^[1-9][0-9]*$ ]] || { echo "[ERROR] TEST_CPU_THREADS must be positive"; exit 1; }
+export OMP_NUM_THREADS="$TEST_CPU_THREADS" MKL_NUM_THREADS="$TEST_CPU_THREADS"
+export OPENBLAS_NUM_THREADS="$TEST_CPU_THREADS" ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS="$TEST_CPU_THREADS"
 
 # 必须明确指定要测试的权重，兼容 best.pth 和动态前 N 文件。
 CKPT="${CKPT:-}"
@@ -112,6 +117,7 @@ PARAM_NAMES=(
   SAVE_PNG
   SAVE_NII
   REPEAT_BENCHMARK
+  TEST_CPU_THREADS
 )
 
 {

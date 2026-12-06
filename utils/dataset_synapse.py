@@ -109,7 +109,8 @@ class Synapse_dataset(Dataset):
         # 保存 train、test_vol 等划分名。
         self.split = split
         # 一次性读取对应列表的全部行；每行是一个切片名或病例名。
-        self.sample_list = open(os.path.join(list_dir, self.split + '.txt')).readlines()
+        with open(os.path.join(list_dir, self.split + '.txt')) as stream:
+            self.sample_list = stream.readlines()
         # 保存 NPZ/HDF5 文件所在根目录。
         self.data_dir = base_dir
         # 保存类别总数；当前活动代码不在此类内部重新映射标签。
@@ -129,9 +130,9 @@ class Synapse_dataset(Dataset):
             # 训练文件约定为 base_dir/<slice_name>.npz。
             data_path = os.path.join(self.data_dir, slice_name + '.npz')
             # 加载一个压缩/未压缩 NPZ 容器。
-            data = np.load(data_path)
-            # 读取预处理阶段使用的 image 和 label 两个键。
-            image, label = data['image'], data['label']
+            with np.load(data_path) as data:
+                # 读取预处理阶段使用的 image 和 label 两个键，随后关闭容器。
+                image, label = data['image'], data['label']
             # print(image.shape)
             # image = np.reshape(image, (512, 512))
             # image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
@@ -143,10 +144,9 @@ class Synapse_dataset(Dataset):
             vol_name = self.sample_list[idx].strip('\n')
             # 测试预处理约定文件后缀为 .npy.h5。
             filepath = self.data_dir + "/{}.npy.h5".format(vol_name)
-            # 打开 HDF5 病例文件；原代码依赖对象生命周期关闭文件，不在此处改变该行为。
-            data = h5py.File(filepath)
-            # [:] 把 image、label 数据集完整读入 NumPy 内存，通常形状为 [D, H, W]。
-            image, label = data['image'][:], data['label'][:]
+            # 完整读取后立即关闭 HDF5 文件，避免长期评估中累积文件句柄。
+            with h5py.File(filepath, 'r') as data:
+                image, label = data['image'][:], data['label'][:]
             # image = np.reshape(image, (image.shape[2], 512, 512))
             # label = np.reshape(label, (label.shape[2], 512, 512))
             # label[label==5]= 0

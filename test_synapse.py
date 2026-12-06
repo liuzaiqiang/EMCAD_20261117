@@ -200,7 +200,7 @@ def inference(args,model,test_save_path=None,result_dir=None):
             synchronize(device);benchmark.samples+=1
             benchmark.end_to_end_seconds+=time.perf_counter()-started
         logging.info("CASE_COMPLETE %s Dice=%.6f HD95=%.6f IoU=%.6f ASSD=%.6f",case,*values.mean(axis=0))
-        del image,p,g,matrices,conf
+        del sample,image,p,g,matrices,conf
     summary=summarize(rows)
     report.finish()
     for name,values in zip(classes,summary["per_class"]):
