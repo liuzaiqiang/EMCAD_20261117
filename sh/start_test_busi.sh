@@ -41,7 +41,10 @@ CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # CUDA_DEVICE 默认选择0号GPU；无缓冲输出使 nohup 日志尽快落盘，方便实时观察评估进度。
@@ -177,7 +180,8 @@ REMOVED_LOG_LINES
 # 整个反斜杠续行块是一条后台评估命令：nohup 允许终端断开后继续运行，env 注入 RUN_ID 供停止时核验身份。
 # test_busi.py 从 checkpoint/config.json 恢复模型；其余参数控制数据划分、输出位置、加载并行度和可复现性。
 # --save_probabilities 要求同时保存像素概率；stdout 追加日志，stderr 合并，stdin 断开，末尾 & 放入后台。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_busi.py \
   --checkpoint "${CKPT}" \
   --seed "${SEED}" \
   "${EXTRA_TEST_ARGS[@]}" \
@@ -195,13 +199,8 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
 
 # $! 是当前 shell 最近启动的后台任务PID，必须在启动命令后立即读取。
 PID=$!
-
-# PID 文件建立 RUN_ID 到操作系统进程号的映射，供 stop_test_busi.sh 精确定位并二次核验目标进程。
-echo "${PID}" > "${PID_FILE}"
-
-# 向终端报告监控、停止和查找结果所需的位置；预测掩膜与概率图分别进入对应子目录。
-echo "[INFO] PID=${PID}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}/predictions"
