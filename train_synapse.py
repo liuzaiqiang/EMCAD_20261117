@@ -9,6 +9,7 @@
 
 # argparse 负责把命令行参数（例如 --batch_size 6）转换为 args 对象。
 import argparse
+import math
 import json
 # datetime 用于输出当前训练入口启动到模型创建完成时的系统时间。
 from datetime import datetime
@@ -80,6 +81,7 @@ parser.add_argument('--pretrained_dir', type=str, default=DEFAULT_PVT_DIR,
                     help='path to pretrained encoder dir')
 # 四输出监督策略：mutation=非空输出组合；deep_supervision=各输出单独；其余走最终输出。
 parser.add_argument('--supervision', type=str, default='mutation',
+                    choices=['mutation', 'deep_supervision', 'last_layer'],
                     help='loss supervision: mutation, deep_supervision or last_layer')
 parser.add_argument('--synapse_topk_enabled', type=int, choices=[0, 1], default=1,
                     help='1: online top-K checkpoints with full metrics; 0: single best checkpoint')
@@ -94,7 +96,8 @@ parser.add_argument('--max_iterations', type=int, default=50000, help='maximum e
 # 实际外层训练轮数；论文 Synapse 设置为 300 epoch。
 parser.add_argument('--max_epochs', type=int, default=300, help='maximum epoch number to train')
 # 单 GPU 每批切片数；trainer 中还会乘 args.n_gpu 得到 DataLoader batch_size。
-parser.add_argument('--batch_size', type=int, default=6, help='batch_size per gpu')
+# 本分支启动器历史默认值为 16；论文原始设置为 6，复现时可显式传 --batch_size 6。
+parser.add_argument('--batch_size', type=int, default=16, help='batch_size per gpu')
 # AdamW 的基础学习率；当前 trainer 保持常数，不使用被注释掉的多项式衰减。
 parser.add_argument('--base_lr', type=float, default=0.0001, help='segmentation network learning rate')
 # 输入二维切片的目标高宽；这里一个整数同时用于 H 和 W。
@@ -109,6 +112,15 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 真正解析当前进程的命令行；未显式传入的选项采用上方 default。
 args = parser.parse_args()
+# 与 Shell 启动器相同的校验，直接运行 Python 时也不接受不合法的结构参数。
+if args.img_size < 32 or args.img_size % 32 != 0:
+    parser.error("--img_size must be a positive multiple of 32")
+if args.batch_size < 1:
+    parser.error("--batch_size must be a positive integer")
+if not math.isfinite(args.base_lr) or args.base_lr <= 0:
+    parser.error("--base_lr must be a finite positive number")
+if not args.kernel_sizes or any(k <= 0 or k % 2 == 0 for k in args.kernel_sizes):
+    parser.error("--kernel_sizes must contain positive odd integers")
 
 # 只有直接运行 python train_synapse.py 时才进入；被其他模块 import 时不会自动训练。
 if __name__ == "__main__":
