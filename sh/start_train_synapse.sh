@@ -13,11 +13,7 @@ export CONDA_BASE CONDA_ENV_PREFIX
 
 
 
-
-
-
-# 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-原始 EMCAD 基线 Synapse 数据集验证}"
+RUN_PURPOSE="${RUN_PURPOSE:-261208_bjjmy_jxbl}"
 
 
 # 默认使用 GPU 0；连续队列也可通过 CUDA_DEVICE 覆盖，供启动器之间统一选卡。
@@ -26,7 +22,7 @@ export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 
 # Synapse 动态前 N：0 使用原有 best.pth 保存；1 计算入榜轮次的完整指标。
 SYNAPSE_TOPK_ENABLED="${SYNAPSE_TOPK_ENABLED:-1}"
-SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-6}"
+SYNAPSE_TOPK_SIZE="${SYNAPSE_TOPK_SIZE:-5}"
 SYNAPSE_TOPK_DICE_THRESHOLD="${SYNAPSE_TOPK_DICE_THRESHOLD:-84.10}"
 # 兼容此分支过去不保存末轮权重的默认行为；设为1时独立于Top-N保存末轮。
 SAVE_LAST="${SAVE_LAST:-0}"
