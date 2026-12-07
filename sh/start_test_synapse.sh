@@ -42,7 +42,10 @@ CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 
@@ -143,19 +146,7 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 
-SUPERVISOR_PID=$!
-echo "${SUPERVISOR_PID}" > "${RUN_DIR}/supervisor.pid"
-for ((attempt=0; attempt<100; attempt++)); do
-  [[ -s "${PID_FILE}" ]] && break
-  kill -0 "${SUPERVISOR_PID}" 2>/dev/null || break
-  sleep 0.02
-done
-if [[ ! -s "${PID_FILE}" ]]; then
-  echo "[ERROR] Test supervisor failed to publish Python PID; inspect ${LOG_FILE}" >&2
-  exit 1
-fi
-echo "[INFO] PID=$(cat "${PID_FILE}")"
-echo "[INFO] SUPERVISOR_PID=${SUPERVISOR_PID}"
-echo "[INFO] PID_FILE=${PID_FILE}"
-echo "[INFO] EXIT_CODE_FILE=${EXIT_CODE_FILE}"
+PID=$!
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
