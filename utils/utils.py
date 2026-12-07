@@ -368,8 +368,7 @@ class DiceLoss(nn.Module):
         # 错误；否则错误可能延迟到逐元素乘法，报错位置会更难理解。
         assert inputs.size() == target.size(), 'predict {} & target {} shape do not match'.format(inputs.size(),
                                                                                                   target.size())
-        # 保存每类 Dice 数值用于调试；当前函数最终未返回该列表。
-        class_wise_dice = []
+        # 不构造未使用的逐类标量列表，避免每类 GPU 同步。
         # 初始化总损失为浮点零。
         # Python float 与第一个 Tensor 相加后会自动变成带梯度的 Tensor；这样无需预先
         # 知道 inputs 的 device。循环至少执行一次，因为 n_classes 应为正数。
@@ -380,8 +379,6 @@ class DiceLoss(nn.Module):
             # [:, i] 去掉类别维，得到 [B,H,W]；第 i 类的 Dice 不会与其他类别直接
             # 混在一起，最后再通过 loss 累加形成多类平均。
             dice = self._dice_loss(inputs[:, i], target[:, i])
-            # dice 变量实际是 loss，因此 1-dice 才是 Dice 系数。
-            class_wise_dice.append(1.0 - dice.item())
             # 按调用方给定权重累计该类损失。
             loss += dice * weight[i]
         # 对类别数取平均；若 weight 非等权，这里仍除以类别总数。
