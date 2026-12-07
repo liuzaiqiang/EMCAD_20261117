@@ -67,7 +67,7 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
                               list_dir=args.list_dir, nclass=args.num_classes)
     # batch_size=1 表示每次评估一个病例；不打乱才能保持列表与日志顺序稳定。
     testloader = DataLoader(db_test, batch_size=1,
-                            shuffle=False, num_workers=min(getattr(args, "num_workers", 1), 1))
+                            shuffle=False, num_workers=int(os.environ.get("VAL_NUM_WORKERS", "0")))
     # 记录本轮需要处理的病例数，即 DataLoader 的迭代次数。
     logging.info("{} test iterations per epoch".format(len(testloader)))
     # 切换到eval模式，冻结 BatchNorm 运行统计并关闭 Dropout 的随机行为。
@@ -142,7 +142,7 @@ def evaluate_full_validation_metrics(args, model, *, epoch, rank_dice):
     dataset = Synapse_dataset(base_dir=args.volume_path, split="test_vol",
                               list_dir=args.list_dir, nclass=args.num_classes)
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
-                        num_workers=min(getattr(args, "num_workers", 1), 1))
+                        num_workers=int(os.environ.get("VAL_NUM_WORKERS", "0")))
     case_count = len(dataset)
     if not case_count:
         raise ValueError("Synapse validation list is empty")
@@ -261,6 +261,7 @@ def trainer_synapse(args, model, snapshot_path):
     # DataLoader 总 batch size 按“单卡 batch size x 期望 GPU 数”计算。
     # 后面若启用 DataParallel，PyTorch 会再把该批次切分到多张卡。
     batch_size = args.batch_size * args.n_gpu
+    logging.info("SYNAPSE_VAL_NUM_WORKERS=%s", os.environ.get("VAL_NUM_WORKERS", "0"))
     # 训练集按train.txt逐行读取二维 NPZ 切片。
     db_train = Synapse_dataset(base_dir=args.root_path, list_dir=args.list_dir, split="train", nclass=args.num_classes,
                                # Compose 目前只有一个变换：随机旋转/翻转，并缩放为统一的 224x224。
@@ -395,7 +396,10 @@ def trainer_synapse(args, model, snapshot_path):
                 # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
                 w_ce, w_dice = getattr(args, 'ce_weight', 0.3), getattr(args, 'dice_weight', 0.7)
                 # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
-                for s in ss:
+                first_batch = (iter_num == 0)
+                if first_batch:
+                    logging.info("FIRST_BATCH_LOSS_START")
+                for group_index, s in enumerate(ss):
                     # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
                     iout = 0.0
                     # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
@@ -409,19 +413,36 @@ def trainer_synapse(args, model, snapshot_path):
 
                     # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
                     # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
+                    if first_batch:
+                        logging.info("FIRST_BATCH_LOSS_GROUP_START group=%d outputs=%s", group_index, s)
                     loss_ce = ce_loss(iout, label_batch[:].long())
                     # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
                     loss_dice = dice_loss(iout, label_batch, softmax=True)
                     # 把该组合的加权损失累加到总损失；没有再除以组合数。
                     # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
                     loss += (w_ce * loss_ce + w_dice * loss_dice)
+                    if first_batch:
+                        logging.info("FIRST_BATCH_LOSS_GROUP_SUBMITTED group=%d", group_index)
 
                 # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_LOSS_DONE")
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
+                if first_batch:
+                    logging.info("FIRST_BATCH_BACKWARD_START")
                 loss.backward()
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_BACKWARD_DONE")
                 # AdamW 根据当前梯度、学习率和权重衰减更新一次全部可训练参数。
+                if first_batch:
+                    logging.info("FIRST_BATCH_OPTIMIZER_START")
                 optimizer.step()
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_OPTIMIZER_DONE")
                 if not train_memory_logged:
                     synchronize(torch.device("cuda"))
                     log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
@@ -465,6 +486,10 @@ def trainer_synapse(args, model, snapshot_path):
                     logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (
                         iter_num, epoch_num, loss.item(), lr_))
 
+            # 清除末批的梯度及临时张量，保留标量 loss 供后续日志使用。
+            loss = loss.detach()
+            optimizer.zero_grad(set_to_none=True)
+            del sampled_batch, image_batch, label_batch, P, iout, loss_ce, loss_dice
             # 一个 epoch 结束后记录最后一个 batch 的 loss；它不是该 epoch 所有 batch 的平均值。
             # 它在一个 epoch 的所有训练批次都完成后才执行。
             # 记录对象：代码直接使用了 loss.item() 和 lr_，而没有对整个 epoch 的损失进行累加或求平均。因此，它记录的是当前 epoch 中最后一个批次的损失值和学习率，而非该 epoch 的平均损失。
