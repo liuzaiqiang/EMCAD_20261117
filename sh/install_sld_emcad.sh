@@ -53,7 +53,7 @@ PIP_MIRROR="${PIP_MIRROR:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 CONDA_MIRROR="${CONDA_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/main}"
 # CUDA wheel 使用独立国内镜像，不能用普通 PyPI 的默认 CUDA 构建替代。
 TORCH_MIRROR="${TORCH_MIRROR:-https://mirror.sjtu.edu.cn/pytorch-wheels/cu121}"
-ENV_NAME=sld_emcad
+ENV_NAME="${ENV_NAME:-sld_emcad}"
 start_step 01_preflight
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || {
   echo '[ERROR] 本脚本仅用于 Linux x86_64 NVIDIA 服务器。' >&2; exit 1;
@@ -61,7 +61,9 @@ start_step 01_preflight
 echo "[INFO] 环境安装脚本目录：${SCRIPT_DIR}"
 
 # 使用已有的 base 找到 Conda；不会在 base 中安装 pip 包。
-if command -v conda >/dev/null 2>&1; then
+if [[ -n "${CONDA_BASE:-}" ]]; then
+  EMCAD_CONDA_BASE="${CONDA_BASE}"
+elif command -v conda >/dev/null 2>&1; then
   EMCAD_CONDA_BASE="$(conda info --base)"
 elif [[ -n "${CONDA_EXE:-}" && -x "${CONDA_EXE}" ]]; then
   EMCAD_CONDA_BASE="$("${CONDA_EXE}" info --base)"
@@ -69,14 +71,15 @@ else
   echo '[ERROR] 找不到 conda，请先 source <base路径>/etc/profile.d/conda.sh。' >&2
   exit 1
 fi
+test -f "${EMCAD_CONDA_BASE}/etc/profile.d/conda.sh" || { echo "[ERROR] Invalid CONDA_BASE: ${EMCAD_CONDA_BASE}" >&2; exit 1; }
 source "${EMCAD_CONDA_BASE}/etc/profile.d/conda.sh"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${EMCAD_CONDA_BASE}/envs/${ENV_NAME}}"
+CONDA_ENV_PREFIX="$(realpath -m "${CONDA_ENV_PREFIX}")"
+echo "[INFO] CONDA_BASE=${EMCAD_CONDA_BASE} CONDA_ENV_PREFIX=${CONDA_ENV_PREFIX}"
 
-# 已有同名环境就停止，防止碰到正在训练的环境。
-EMCAD_ENV_LIST="$(conda env list --json)"
-if "${EMCAD_CONDA_BASE}/bin/python" -c \
-  'import json,sys,pathlib; sys.exit(0 if any(pathlib.Path(p).name=="sld_emcad" for p in json.loads(sys.argv[1])["envs"]) else 1)' \
-  "${EMCAD_ENV_LIST}"; then
-  echo '[ERROR] 已有 sld_emcad 环境；未做任何安装。请在没有该环境的新服务器运行。' >&2
+# 已存在的目标目录不覆盖，避免破坏正在使用的环境。
+if [[ -e "${CONDA_ENV_PREFIX}" || -L "${CONDA_ENV_PREFIX}" ]]; then
+  echo "[ERROR] Target environment already exists: ${CONDA_ENV_PREFIX}" >&2
   exit 1
 fi
 
@@ -89,9 +92,9 @@ nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 # 创建 Conda 环境；该阶段完整输出单独保存。
 start_step 02_create_conda_env
 echo "[2/8] 创建 ${ENV_NAME}"
-conda create -y --name "${ENV_NAME}" --override-channels \
+conda create -y --prefix "${CONDA_ENV_PREFIX}" --override-channels \
   -c "${CONDA_MIRROR}" python=3.10.20
-conda activate "${ENV_NAME}"
+conda activate "${CONDA_ENV_PREFIX}"
 
 # 排除用户目录包和外部 PYTHONPATH，防止加载别的环境中的 NumPy。
 unset PYTHONPATH PYTHONHOME
@@ -249,7 +252,7 @@ echo '[8/8] 保存已验证环境的依赖清单'
 python -m pip freeze > "${CONDA_PREFIX}/emcad-pip-freeze.txt"
 conda list --explicit > "${CONDA_PREFIX}/emcad-conda-explicit.txt"
 echo "[SUCCESS] 环境验证通过：${CONDA_PREFIX}"
-echo '以后使用：conda activate sld_emcad'
+echo "以后使用：conda activate ${CONDA_ENV_PREFIX}"
 echo "启动脚本中的 CONDA_BASE 应填写：${EMCAD_CONDA_BASE}"
 echo "启动脚本中的 CONDA_ENV_PREFIX 应填写：${CONDA_PREFIX}"
 echo '系统内核、glibc、主机名和显卡由服务器决定，Conda 不会把它们改成参考机器。'
