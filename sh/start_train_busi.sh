@@ -102,6 +102,8 @@ SUPERVISION="${SUPERVISION:-paper}"
 DATA_ROOT="${DATA_ROOT:-${PROJECT_DIR}/../../../../data/busi/target}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # 非BUSI名称立即以退出码1停止，避免路径和数据协议不一致。
 if [[ "${DATASET_NAME}" != "BUSI" ]]; then
@@ -128,7 +130,7 @@ do
 done
 
 # 仅 PVTv2 编码器检查本地预训练权重。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+if [[ "$USE_PRETRAIN" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -157,7 +159,6 @@ LOG_FILE="${LOG_DIR}/${RUN_ID}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BA
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE=disabled_for_BUSI
-USE_PRETRAIN="${USE_PRETRAIN:-1}"
 NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
 CONCATENATION="${CONCATENATION:-0}"
 AMP="${AMP:-0}"
