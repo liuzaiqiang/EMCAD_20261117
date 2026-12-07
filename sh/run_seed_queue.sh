@@ -15,6 +15,8 @@
 #   DATASET_NAME=DSB18 bash sh/run_seed_queue.sh cell 2222 3407
 #   DATASET_NAME=EM bash sh/run_seed_queue.sh cell 2222 3407
 #
+# 默认由本脚本内部 nohup 后台启动，调用者无需 nohup、& 或手工重定向。
+# QUEUE_FOREGROUND=1 可显式以前台方式运行（用于调试）。
 # 可选环境变量：
 #   CUDA_DEVICE=0       选择物理 GPU；不设置时由各启动脚本采用自己的默认值。
 #   DATASET_NAME=...    选择 Polyp/ISIC 等启动器支持的具体子数据集。
@@ -72,12 +74,38 @@ for requested_seed in "$@"; do
   fi
 done
 
-# 每次队列运行单独写一个摘要日志；模型训练的详细 stdout/stderr 仍在各启动脚本生成的日志文件。
-QUEUE_TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
-QUEUE_LOG="${QUEUE_LOG_DIR}/seed_queue_${DATASET_KEY}_${QUEUE_TIMESTAMP}_$$.log"
+# 所有入口均从脚本位置定位项目根目录；即使从其它目录调用也不会创建 sh/logs。
+[[ -f "${LAUNCHER}" ]] || { echo "[ERROR] 训练脚本不存在：${LAUNCHER}" >&2; exit 2; }
+CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
+QUEUE_FOREGROUND="${QUEUE_FOREGROUND:-0}"
+[[ "${CONTINUE_ON_ERROR}" =~ ^[01]$ ]] || { echo "[ERROR] CONTINUE_ON_ERROR 只能为 0 或 1" >&2; exit 2; }
+[[ "${QUEUE_FOREGROUND}" =~ ^[01]$ ]] || { echo "[ERROR] QUEUE_FOREGROUND 只能为 0 或 1" >&2; exit 2; }
 
-# tee 同时把队列状态显示到当前终端并保存到文件，方便 nohup 后用 tail -f 查看。
-exec > >(tee -a "${QUEUE_LOG}") 2>&1
+# 外层仅负责创建一个队列日志和启动后台调度器。子进程直接继承已重定向的 stdout/stderr，
+# 不再 tee 到第二个日志，也不会触发 nohup.out。后台调度器继续 source 原训练脚本并 wait。
+if [[ "${EMCAD_QUEUE_WORKER:-0}" != 1 ]]; then
+  QUEUE_TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
+  QUEUE_LOG="${QUEUE_LOG_DIR}/seed_queue_${DATASET_KEY}_${QUEUE_TIMESTAMP}_$$.log"
+  QUEUE_PID_FILE="${QUEUE_LOG%.log}.pid"
+  if [[ "${QUEUE_FOREGROUND}" == 0 ]]; then
+    : > "${QUEUE_LOG}"
+    nohup env EMCAD_QUEUE_WORKER=1 EMCAD_QUEUE_LOG="${QUEUE_LOG}" \
+      bash "${SCRIPT_DIR}/run_seed_queue.sh" "${DATASET_KEY}" "$@" \
+      >> "${QUEUE_LOG}" 2>&1 < /dev/null &
+    QUEUE_PID=$!
+    printf '%s\n' "${QUEUE_PID}" > "${QUEUE_PID_FILE}"
+    printf '[QUEUE] PID=%s\n[QUEUE] PID_FILE=%s\n[QUEUE] LOG_FILE=%s\n' "${QUEUE_PID}" "${QUEUE_PID_FILE}" "${QUEUE_LOG}"
+    exit 0
+  fi
+  printf '%s\n' "$$" > "${QUEUE_PID_FILE}"
+  exec > >(tee -a "${QUEUE_LOG}") 2>&1
+else
+  QUEUE_LOG="${EMCAD_QUEUE_LOG:?missing queue log path}"
+fi
+
+# 记录异常退出，避免 Conda 激活、数据路径校验等早期失败没有明确结尾。
+trap 'status=$?; printf "[QUEUE] exit_code=%s\n" "$status"' EXIT
+cd "${PROJECT_DIR}"
 
 echo "[QUEUE] 启动器=${LAUNCHER}"
 echo "[QUEUE] seeds=$*"
@@ -102,13 +130,6 @@ handle_queue_signal() {
 trap 'handle_queue_signal INT' INT
 trap 'handle_queue_signal TERM' TERM
 
-# 默认遇到失败立即停止；显式设 CONTINUE_ON_ERROR=1 时记录失败并继续后续 seed。
-CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-0}"
-if [[ "${CONTINUE_ON_ERROR}" != "0" && "${CONTINUE_ON_ERROR}" != "1" ]]; then
-  echo "[ERROR] CONTINUE_ON_ERROR 只能为 0 或 1，收到: ${CONTINUE_ON_ERROR}" >&2
-  exit 2
-fi
-
 FAILED_SEEDS=()
 for requested_seed in "$@"; do
   # 由环境变量把 seed 交给现有启动脚本；这些脚本会把 seed 继续传给 Python CLI，
@@ -119,6 +140,7 @@ for requested_seed in "$@"; do
   # source 而不是启动一个独立 shell：训练启动器设置的 PID 因此仍对应当前 shell
   # 的后台子进程，下面的 wait 能准确取得 Python 训练进程的结束状态。
   # 各启动器使用 BASH_SOURCE 计算自身路径，source 时仍会指向对应的 start_train 文件。
+  unset PID
   source "${LAUNCHER}"
 
   # 每个现有 start_train 脚本都会将 nohup 后台任务 PID 保存到 PID 变量。
