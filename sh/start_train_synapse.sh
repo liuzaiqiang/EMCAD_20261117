@@ -192,7 +192,12 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_encoder_${ENCODER}_imgSize_${IMG_SIZE}_supervision_${SUPERVISION}_bs_${BATCH_SIZE}_seed_${SEED}_lr_${BASE_LR}_maxepo_${MAX_EPOCHS}_ts_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+MAX_ITERATIONS="${MAX_ITERATIONS:-50000}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
+CE_WEIGHT="${CE_WEIGHT:-0.3}"
+DICE_WEIGHT="${DICE_WEIGHT:-0.7}"
 PARAM_NAMES=(
+  MAX_ITERATIONS WEIGHT_DECAY CE_WEIGHT DICE_WEIGHT
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -228,6 +233,10 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_synapse.py \
   --img_size "${IMG_SIZE}" \
   --batch_size "${BATCH_SIZE}" \
   --max_epochs "${MAX_EPOCHS}" \
+  --max_iterations "${MAX_ITERATIONS}" \
+  --weight_decay "${WEIGHT_DECAY}" \
+  --ce_weight "${CE_WEIGHT}" \
+  --dice_weight "${DICE_WEIGHT}" \
   --base_lr "${BASE_LR}" \
   --seed "${SEED}" \
   --encoder "${ENCODER}" \
