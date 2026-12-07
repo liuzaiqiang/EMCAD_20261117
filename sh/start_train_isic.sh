@@ -105,6 +105,8 @@ SUPERVISION="${SUPERVISION:-paper}"
 DATA_ROOT="${DATA_ROOT:-${PROJECT_DIR}/../../../../data/isic/target}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth/ISIC}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # case白名单验证数据集名称；不匹配时打印原因并以退出码1结束。
 case "${DATASET_NAME}" in
@@ -152,7 +154,7 @@ test -f "${DATA_ROOT}/${DATASET_NAME}/split_summary.json" || {
 }
 
 # 仅PVTv2编码器要求本地同名预训练权重文件。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+if [[ "$USE_PRETRAIN" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -180,7 +182,6 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
-USE_PRETRAIN="${USE_PRETRAIN:-1}"
 NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
 CONCATENATION="${CONCATENATION:-0}"
 AMP="${AMP:-0}"
