@@ -21,14 +21,21 @@ class SkipRefiner(nn.Module):
         self.context=nn.Conv2d(c,h,1,bias=False)
         self.out=nn.Conv2d(h,c,1,bias=False)
         self.scale=nn.Parameter(torch.tensor(0.1))
-        self.w=nn.Conv2d(2*h,2*h,1)
+        self.w=nn.Conv2d(4*h,3*h,1)
     def forward(self,g,s):
         x,context=s,g
         u=self.local(x)
         v=self.context(context)
-        lo=lp(u,5); hi=u-lo
-        a,b=self.w(torch.cat([lo,v],1)).sigmoid().chunk(2,1)
-        z=a*lo+b*hi-u
+        # 以两个空间尺度构造可精确重构的粗结构、过渡带与细节带。
+        fine=lp(u,3)
+        coarse=lp(u,7)
+        mid=fine-coarse
+        hi=u-fine
+        # 两条流细节同向时提供支持，反向时提供抑制依据；门控可学习。
+        support=hi.tanh()*(v-lp(v,3)).tanh()
+        a,b,d=self.w(torch.cat([coarse,lp(v,7),mid.abs(),support],1)).tanh().chunk(3,1)
+        # 有符号残差，而非原先所有频带均被 sigmoid 衰减。
+        z=a*coarse+b*mid+d*hi
         return x+self.scale.tanh()*self.out(z)
 
 class DecoderRefiner(nn.Module):
