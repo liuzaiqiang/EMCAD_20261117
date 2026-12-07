@@ -53,7 +53,10 @@ source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
 
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 限定GPU并关闭Python标准流缓冲，便于实时观察nohup日志。
@@ -225,7 +228,8 @@ PARAM_NAMES=(
 
 # 整个续行块是一条命令：nohup+后台运行，RUN_ID注入进程环境，stdout/stderr追加到同一日志，stdin接/dev/null。
 # 固定传递[1,3,5]卷积核和0.75/1/1.25多尺度；调度器、阈值及其余变量显式传给train_isic.py。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler train_isic.py \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --output_dir "${OUTPUT_DIR}" \
@@ -263,9 +267,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
 
 # 记录后台PID并报告日志、PID文件和输出目录；启动脚本退出码0仅表示任务已成功放入后台。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
