@@ -91,6 +91,9 @@ parser.add_argument('--synapse_topk_dice_threshold', type=float, default=83.90,
                     help='inclusive Dice percentage threshold for top-K entry')
 # 此参数在当前 trainer.py 中不控制循环终止，只参与实验目录命名；实际迭代数由 epoch 数决定。
 parser.add_argument('--max_iterations', type=int, default=50000, help='maximum epoch number to train')
+parser.add_argument('--weight_decay', type=float, default=0.0001, help='AdamW weight decay')
+parser.add_argument('--ce_weight', type=float, default=0.3, help='cross-entropy loss weight')
+parser.add_argument('--dice_weight', type=float, default=0.7, help='Dice loss weight')
 # 实际外层训练轮数；论文 Synapse 设置为 300 epoch。
 parser.add_argument('--max_epochs', type=int, default=300, help='maximum epoch number to train')
 # 单 GPU 每批切片数；trainer 中还会乘 args.n_gpu 得到 DataLoader batch_size。
@@ -109,6 +112,9 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 真正解析当前进程的命令行；未显式传入的选项采用上方 default。
 args = parser.parse_args()
+import math
+if not all(math.isfinite(v) and v >= 0 for v in (args.weight_decay, args.ce_weight, args.dice_weight)) or args.ce_weight + args.dice_weight <= 0:
+    parser.error("weight_decay and loss weights must be finite and nonnegative; at least one loss weight must be positive")
 
 # 只有直接运行 python train_synapse.py 时才进入；被其他模块 import 时不会自动训练。
 if __name__ == "__main__":
