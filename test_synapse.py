@@ -156,6 +156,8 @@ if args.train_config:
         'max_iterations', 'max_epochs', 'batch_size', 'base_lr', 'img_size', 'seed',
     )
     for config_key in config_keys_to_restore:
+        if config_key == 'seed' and any(token == '--seed' or token.startswith('--seed=') for token in sys.argv[1:]):
+            continue
         if config_key in training_config:
             setattr(args, config_key, training_config[config_key])
     print('[INFO] Restored model/test settings from training config:', args.train_config)
