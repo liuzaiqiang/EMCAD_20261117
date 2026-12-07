@@ -79,10 +79,12 @@ MIN_LR="${MIN_LR:-1e-6}"
 
 # 数据加载、可复现性、保存/验证频率和调试上限；0上限表示由Python处理为不限制。
 NUM_WORKERS="${NUM_WORKERS:-8}"
-SCALE_RATES=(0.75 1.0 1.25)
-SCALE_RATES_DISPLAY="${SCALE_RATES[*]}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+SCALE_RATES="${SCALE_RATES:-0.75 1.0 1.25}"
+IFS=$' \t' read -r -a SCALE_RATES_ARGS <<< "${SCALE_RATES}"
+SCALE_RATES_DISPLAY="${SCALE_RATES_ARGS[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
 VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
@@ -171,14 +173,37 @@ RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+NO_AUGMENTATION="${NO_AUGMENTATION:-0}"
+USE_MULTI_SCALE_TRAINING="${USE_MULTI_SCALE_TRAINING:-1}"
+INPUT_CHANNELS="${INPUT_CHANNELS:-3}"
+MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-0}"
+ARCH_EXTRA_ARGS=()
+for flag in USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP NO_AUGMENTATION USE_MULTI_SCALE_TRAINING; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$USE_PRETRAIN" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_pretrain)
+[[ "$NO_DW_PARALLEL" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_dw_parallel)
+[[ "$CONCATENATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--concatenation)
+[[ "$AMP" == 0 ]] || ARCH_EXTRA_ARGS+=(--amp)
+[[ -z "$CHECKPOINT" ]] || ARCH_EXTRA_ARGS+=(--checkpoint "$CHECKPOINT")
+[[ "$NO_AUGMENTATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_augmentation)
+case "$INPUT_CHANNELS" in 1) ARCH_EXTRA_ARGS+=(--grayscale);; 3) ;; *) echo "[ERROR] INPUT_CHANNELS must be 1 or 3" >&2; exit 2;; esac
+[[ "$USE_MULTI_SCALE_TRAINING" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_multi_scale)
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT NO_AUGMENTATION USE_MULTI_SCALE_TRAINING INPUT_CHANNELS MERGE_INSTANCE_MASKS
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -206,7 +231,9 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --merge_instance_masks "${MERGE_INSTANCE_MASKS}" \
+  "${ARCH_EXTRA_ARGS[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -221,7 +248,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
   --clip "${CLIP}" \
   --scheduler "${SCHEDULER}" \
   --min_lr "${MIN_LR}" \
-  --scale_rates "${SCALE_RATES[@]}" \
+  --scale_rates "${SCALE_RATES_ARGS[@]}" \
   --num_workers "${NUM_WORKERS}" \
   --n_gpu "${N_GPU}" \
   --seed "${SEED}" \
