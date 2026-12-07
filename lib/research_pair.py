@@ -26,8 +26,20 @@ class SkipRefiner(nn.Module):
         x,context=s,g
         u=self.local(x)
         v=self.context(context)
-        w=self.w(torch.cat([u,v],1)).softmax(1)
-        z=sum(w[:,i:i+1]*p for i,p in enumerate(neighbors(u)))-u
+        # 五点核的两个相反方向必须共同支持一条局部连接，而非单侧决定。
+        logits=self.w(torch.cat([u,v],1)).float()
+        adj=neighbors(logits)
+        opp=(0,2,1,4,3)
+        # 采用解码流余弦相似度抑制跨边界混合，中心位置允许保真。
+        vf=v.float()
+        context_neighbors=neighbors(vf)
+        scores=[]
+        for i,j in enumerate(opp):
+            mutual=0.5*(logits[:,i:i+1]+adj[i][:,j:j+1])
+            affinity=F.cosine_similarity(vf,context_neighbors[i],dim=1,eps=1e-6).unsqueeze(1) if i else torch.ones_like(mutual)
+            scores.append(mutual+affinity)
+        w=torch.cat(scores,1).softmax(1).to(u.dtype)
+        z=sum(w[:,i:i+1]*(p-u) for i,p in enumerate(neighbors(u)))
         return x+self.scale.tanh()*self.out(z)
 
 class DecoderRefiner(nn.Module):
