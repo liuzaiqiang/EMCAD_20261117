@@ -92,17 +92,17 @@ ROOT_PATH="${ROOT_PATH:-${PROJECT_DIR}/../../../../data/ACDC}"
 LIST_DIR="${LIST_DIR:-${ROOT_PATH}/lists_ACDC}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth/ACDC}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # 启动前逐项验证训练/验证目录、列表和PVTv2-B2预训练权重；失败统一返回退出码1。
 test -d "${ROOT_PATH}/train" || { echo "[ERROR] ROOT_PATH/train not found: ${ROOT_PATH}/train"; exit 1; }
 test -d "${ROOT_PATH}/valid" || { echo "[ERROR] ROOT_PATH/valid not found: ${ROOT_PATH}/valid"; exit 1; }
 test -f "${LIST_DIR}/train.txt" || { echo "[ERROR] train list not found: ${LIST_DIR}/train.txt"; exit 1; }
 test -f "${LIST_DIR}/valid.txt" || { echo "[ERROR] valid list not found: ${LIST_DIR}/valid.txt"; exit 1; }
-test -f "${PRETRAINED_DIR}/pvt_v2_b2.pth" || {
-  echo "[ERROR] pretrained model not found: ${PRETRAINED_DIR}/pvt_v2_b2.pth"
-  echo "[ERROR] This Synapse-style launcher uses the pretrained EMCAD encoder."
-  exit 1
-}
+if [[ "$USE_PRETRAIN" == 1 && "$ENCODER" == pvt_v2_* ]]; then
+  test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || { echo "[ERROR] pretrained model not found: ${PRETRAINED_DIR}/${ENCODER}.pth" >&2; exit 1; }
+fi
 
 # 秒级时间戳加随机十六进制后缀组成唯一运行标识，避免并发启动相互覆盖日志/PID文件。
 TS="$(date +%F_%H%M%S)"
@@ -123,7 +123,6 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_imgSize_${IMG_SIZE}_batchSize_${BATCH_SIZE}_lr_${BASE_LR}_max_epochs_${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
-USE_PRETRAIN="${USE_PRETRAIN:-1}"
 NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
 CONCATENATION="${CONCATENATION:-0}"
 AMP="${AMP:-0}"
