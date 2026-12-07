@@ -8,26 +8,12 @@ set -euo pipefail
 export MODEL_TRACE="${MODEL_TRACE:-1}"
 
 
-# ==================== 创新模块开关（消融实验） ====================
-# 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
-export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
-export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
 
 
 
-# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
-case "${DYSAMPLE_ENABLED}" in
-  0|1) ;;
-  *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
-esac
-case "${POINTREND_ENABLED}" in
-  0|1) ;;
-  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
-esac
-# ================================================================
 
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-动态采样坐标学习 + 困难点选择与残差修正 下的全套验证Synapse数据集}"
+RUN_PURPOSE="${RUN_PURPOSE:-原始 EMCAD 基线 Synapse 数据集验证}"
 
 
 # 默认使用 GPU 0；连续队列也可通过 CUDA_DEVICE 覆盖，供启动器之间统一选卡。
@@ -184,7 +170,6 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 PARAM_NAMES=(
   MODEL_TRACE
-  DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
