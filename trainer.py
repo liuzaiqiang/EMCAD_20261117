@@ -315,10 +315,15 @@ def trainer_synapse(args, model, snapshot_path):
     writer = SummaryWriter(snapshot_path + '/log')
     # 全局迭代计数从 0 开始，每处理一个 batch 后加 1。
     iter_num = 0
-    # 外层 epoch 上限直接来自 --max_epochs。
-    max_epoch = args.max_epochs
-    # 实际最大迭代数由 epoch 数乘每 epoch 批次数决定；不会使用 args.max_iterations。
-    max_iterations = args.max_epochs * len(trainloader)
+    # 默认完整运行 MAX_EPOCHS；仅显式提供正数 MAX_ITERATIONS 时限制 optimizer step。
+    batches_per_epoch = len(trainloader)
+    if batches_per_epoch < 1:
+        raise ValueError('Synapse training loader is empty')
+    max_iterations = args.max_epochs * batches_per_epoch
+    if getattr(args, 'max_iterations_explicit', False) and args.max_iterations > 0:
+        max_iterations = min(max_iterations, args.max_iterations)
+    max_epoch = (max_iterations + batches_per_epoch - 1) // batches_per_epoch
+    logging.info('TRAIN_LIMIT requested_epochs=%d planned_epochs=%d planned_steps=%d', args.max_epochs, max_epoch, max_iterations)
     # 写入每 epoch 批次数和预计总迭代数，便于核对训练是否完整。
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
     # 关闭动态前 N 时沿用历史最高 Dice 保存 best.pth，持平不覆盖。
@@ -341,6 +346,8 @@ def trainer_synapse(args, model, snapshot_path):
             model.train()
             # 内层循环逐批读取字典；i_batch 是当前 epoch 内的 batch 序号。
             for i_batch, sampled_batch in enumerate(trainloader):
+                if iter_num >= max_iterations:
+                    break
                 # DataLoader 堆叠后，image_batch 通常 [B,1,224,224]，label_batch 通常 [B,224,224]。
                 image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
                 # 将图像和标签移到默认 GPU
@@ -465,6 +472,8 @@ def trainer_synapse(args, model, snapshot_path):
 
             logging.info('iteration %d, epoch %d : loss : %f, lr: %f' %
                          (iter_num, epoch_num, loss.item(), lr_))
+            if iter_num >= max_iterations and max_iterations % batches_per_epoch:
+                logging.info("Explicit iteration limit reached in partial epoch %d; evaluating final state.", epoch_num + 1)
 
         # 在完整体数据上计算宏平均 Dice；函数内部会执行 model.eval()。
         with run_phase("validate_dice", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
