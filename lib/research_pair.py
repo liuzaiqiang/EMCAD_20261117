@@ -24,13 +24,18 @@ class SkipRefiner(nn.Module):
         self.k1=nn.Conv2d(h,h,3,padding=1,groups=h)
         self.k2=nn.Conv2d(h,h,3,padding=2,dilation=2,groups=h)
         self.k3=nn.Conv2d(h,h,3,padding=3,dilation=3,groups=h)
-        self.w=nn.Conv2d(2*h,3,1)
+        self.w=nn.Conv2d(2*h,4,1)
     def forward(self,g,s):
         x,context=s,g
         u=self.local(x)
         v=self.context(context)
-        w=self.w(torch.cat([u,v],1)).softmax(1)
-        z=w[:,0:1]*self.k1(u)+w[:,1:2]*self.k2(u)+w[:,2:3]*self.k3(u)-u
+        # 保留三个并行空洞感受野，同时增加无卷积保真候选。
+        branches=[u,self.k1(u),self.k2(u),self.k3(u)]
+        # 在各分支完成卷积之后，利用与解码流局部结构的匹配度进行二次路由。
+        ref=(v-lp(v,3)).float()
+        scores=[F.cosine_similarity((p-lp(p,3)).float(),ref,dim=1,eps=1e-6) for p in branches]
+        w=(self.w(torch.cat([u,v],1)).float()+torch.stack(scores,1)).softmax(1).to(u.dtype)
+        z=sum(w[:,i:i+1]*(p-u) for i,p in enumerate(branches))
         return x+self.scale.tanh()*self.out(z)
 
 class DecoderRefiner(nn.Module):
