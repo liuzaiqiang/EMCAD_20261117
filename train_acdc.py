@@ -340,6 +340,8 @@ def main():
     reset_peak_memory(device)
     train_environment = log_environment(logging, device, prefix="BENCHMARK_TRAIN_ENV")
     # 以写模式创建 config.json；这里是可复现实验的重要配置快照。
+    from lib.research_control import record_flags
+    record_flags(args)
     with open(os.path.join(snapshot_path, "config.json"), "w", encoding="utf-8") as stream:
         # vars(args) 把 Namespace 转字典；ensure_ascii=False 保留可能的非 ASCII 路径。
         json.dump(vars(args), stream, ensure_ascii=False, indent=2)
