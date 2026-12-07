@@ -172,6 +172,8 @@ if __name__ == "__main__":
     if not 1 <= args.n_gpu <= torch.cuda.device_count():
         raise ValueError("--n_gpu must be between 1 and the number of visible CUDA devices")
     snapshot_path = make_experiment_dir(args, "Synapse")
+    from lib.research_control import record_flags
+    record_flags(args)
     with open(os.path.join(snapshot_path, "config.json"), "w", encoding="utf-8") as stream:
         json.dump(vars(args), stream, ensure_ascii=False, indent=2)
 
