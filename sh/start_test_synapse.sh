@@ -98,7 +98,17 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
+SEED="${SEED:-2222}"
+DETERMINISTIC="${DETERMINISTIC:-1}"
+SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_VOLUMES; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_VOLUMES" == 1 ]] || EXTRA_TEST_ARGS+=(--no-save-volumes)
+
 PARAM_NAMES=(
+  SEED DETERMINISTIC SAVE_VOLUMES
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -122,6 +132,9 @@ PARAM_NAMES=(
 nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_synapse.py \
   --dataset "${DATASET}" \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  --deterministic "${DETERMINISTIC}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --train_config "${TRAIN_CONFIG}" \
   --test_save_dir "${TEST_SAVE_DIR}" \
   --volume_path "${VOLUME_PATH}" \
