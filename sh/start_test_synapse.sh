@@ -98,10 +98,11 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
-SEED="${SEED:-2222}"
+SEED="${SEED:-}"  # unset: restore training seed from checkpoint config
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
 EXTRA_TEST_ARGS=()
+[[ -z "$SEED" ]] || EXTRA_TEST_ARGS+=(--seed "$SEED")
 for flag in SAVE_VOLUMES; do
   [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
 done
@@ -132,7 +133,6 @@ PARAM_NAMES=(
 nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_synapse.py \
   --dataset "${DATASET}" \
   --checkpoint "${CKPT}" \
-  --seed "${SEED}" \
   --deterministic "${DETERMINISTIC}" \
   "${EXTRA_TEST_ARGS[@]}" \
   --train_config "${TRAIN_CONFIG}" \
