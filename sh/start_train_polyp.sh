@@ -151,6 +151,8 @@ if [[ "${INPUT_CHANNELS}" == "1" ]]; then IMAGE_MODE_ARGS+=(--grayscale); fi
 DATA_ROOT="${DATA_ROOT:-${PROJECT_DIR}/../../../../data/polyp/target}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth/${DATASET}}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # 白名单正则只允许安全文件名字符，防止DATASET_NAME把路径拼接到意外目录；失败退出码为1。
 [[ "${DATASET_NAME}" =~ ^[A-Za-z0-9._-]+$ ]] || {
@@ -180,7 +182,7 @@ test -d "${DATA_ROOT}/${DATASET_NAME}/val/masks" || {
 }
 
 # PVTv2编码器需要与名称对应的本地预训练权重；ResNet等其他编码器跳过此文件检查。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+if [[ "$USE_PRETRAIN" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -206,7 +208,6 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
-USE_PRETRAIN="${USE_PRETRAIN:-1}"
 NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
 CONCATENATION="${CONCATENATION:-0}"
 AMP="${AMP:-0}"
