@@ -75,12 +75,13 @@ DATASET="ACDC"
 BASE_LR="${BASE_LR:-1e-4}"
 SUPERVISION="${SUPERVISION:-mutation}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
-ENCODER="pvt_v2_b2"
-EXPANSION_FACTOR="2"
-LGAG_KS="3"
-ACTIVATION_MSCB="relu6"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+ENCODER="${ENCODER:-pvt_v2_b2}"
+EXPANSION_FACTOR="${EXPANSION_FACTOR:-2}"
+LGAG_KS="${LGAG_KS:-3}"
+ACTIVATION_MSCB="${ACTIVATION_MSCB:-relu6}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 
 
 DETERMINISTIC="${DETERMINISTIC:-1}"
@@ -115,14 +116,36 @@ echo "[INFO] RUN_ID=${RUN_ID}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_imgSize_${IMG_SIZE}_batchSize_${BATCH_SIZE}_lr_${BASE_LR}_max_epochs_${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
+VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
+INFERENCE_BATCH_SIZE="${INFERENCE_BATCH_SIZE:-8}"
+MAX_TRAIN_BATCHES="${MAX_TRAIN_BATCHES:-0}"
+MAX_VALID_VOLUMES="${MAX_VALID_VOLUMES:-0}"
+DEVICE="${DEVICE:-auto}"
+ARCH_EXTRA_ARGS=()
+for flag in USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$USE_PRETRAIN" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_pretrain)
+[[ "$NO_DW_PARALLEL" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_dw_parallel)
+[[ "$CONCATENATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--concatenation)
+[[ "$AMP" == 0 ]] || ARCH_EXTRA_ARGS+=(--amp)
+[[ -z "$CHECKPOINT" ]] || ARCH_EXTRA_ARGS+=(--checkpoint "$CHECKPOINT")
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT WEIGHT_DECAY VALIDATE_EVERY INFERENCE_BATCH_SIZE MAX_TRAIN_BATCHES MAX_VALID_VOLUMES DEVICE
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -150,8 +173,15 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
+  --weight_decay "${WEIGHT_DECAY}" \
+  --validate_every "${VALIDATE_EVERY}" \
+  --inference_batch_size "${INFERENCE_BATCH_SIZE}" \
+  --max_train_batches "${MAX_TRAIN_BATCHES}" \
+  --max_valid_volumes "${MAX_VALID_VOLUMES}" \
+  --device "${DEVICE}" \
+  "${ARCH_EXTRA_ARGS[@]}" \
   --pretrained_dir "${PRETRAINED_DIR}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
