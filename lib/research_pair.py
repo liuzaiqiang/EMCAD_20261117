@@ -21,13 +21,19 @@ class SkipRefiner(nn.Module):
         self.context=nn.Conv2d(c,h,1,bias=False)
         self.out=nn.Conv2d(h,c,1,bias=False)
         self.scale=nn.Parameter(torch.tensor(0.1))
-        self.w=nn.Conv2d(2*h,h,1)
+        self.w=nn.Conv2d(3*h,2*h,1)
     def forward(self,g,s):
         x,context=s,g
         u=self.local(x)
         v=self.context(context)
-        row=v.mean(3,keepdim=True).expand_as(v); col=v.mean(2,keepdim=True).expand_as(v)
-        z=u*self.w(torch.cat([row,col],1)).tanh()
+        # 先用跨流局部结构相似度对轴向聚合加权，减弱背景的长程污染。
+        weight=(1+F.cosine_similarity((u-lp(u,3)).float(),(v-lp(v,3)).float(),dim=1,eps=1e-6)).unsqueeze(1)*0.5
+        weight=weight+0.1
+        row=((v.float()*weight).sum(3,keepdim=True)/weight.sum(3,keepdim=True)).to(u.dtype).expand_as(u)
+        col=((v.float()*weight).sum(2,keepdim=True)/weight.sum(2,keepdim=True)).to(u.dtype).expand_as(u)
+        # 两个方向独立生成门控，局部 skip 提供当前位置条件。
+        a,b=self.w(torch.cat([u,row,col],1)).tanh().chunk(2,1)
+        z=u*(a+b)*0.5
         return x+self.scale.tanh()*self.out(z)
 
 class DecoderRefiner(nn.Module):
