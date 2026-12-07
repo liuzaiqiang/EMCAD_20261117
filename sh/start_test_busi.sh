@@ -141,7 +141,20 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
+SEED="${SEED:-2222}"
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+NO_SAVE_PREDICTIONS="${NO_SAVE_PREDICTIONS:-0}"
+THRESHOLD="${THRESHOLD:-}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_PROBABILITIES NO_SAVE_PREDICTIONS; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_PROBABILITIES" == 0 ]] || EXTRA_TEST_ARGS+=(--save_probabilities)
+[[ "$NO_SAVE_PREDICTIONS" == 0 ]] || EXTRA_TEST_ARGS+=(--no_save_predictions)
+if [[ -n "${THRESHOLD:-}" ]]; then EXTRA_TEST_ARGS+=(--threshold "$THRESHOLD"); fi
+
 PARAM_NAMES=(
+  SEED SAVE_PROBABILITIES NO_SAVE_PREDICTIONS THRESHOLD
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -166,6 +179,8 @@ REMOVED_LOG_LINES
 # --save_probabilities 要求同时保存像素概率；stdout 追加日志，stderr 合并，stdin 断开，末尾 & 放入后台。
 nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --split "${SPLIT}" \
@@ -176,7 +191,6 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $! 是当前 shell 最近启动的后台任务PID，必须在启动命令后立即读取。
