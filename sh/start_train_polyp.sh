@@ -86,13 +86,15 @@ WEIGHT_DECAY="${WEIGHT_DECAY:-1e-4}"
 # 在医学图像分割里，比如多数据集训练、难样本较多、loss 权重较大时，CLIP=0.5可以避免某一批难样本把参数更新幅度拉得过大。
 #总计：CLIP=0.5 通常决定的是：反向传播后，模型梯度允许的最大更新幅度上限。它主要用来稳定训练、防止梯度爆炸；值越小更新越保守，值越大更新越激进。
 CLIP="${CLIP:-0.5}"
-SCHEDULER=constant
+SCHEDULER="${SCHEDULER:-constant}"
 
 NUM_WORKERS="${NUM_WORKERS:-8}"
-SCALE_RATES=(0.75 1.0 1.25)
-SCALE_RATES_DISPLAY="${SCALE_RATES[*]}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+SCALE_RATES="${SCALE_RATES:-0.75 1.0 1.25}"
+IFS=$' \t' read -r -a SCALE_RATES_ARGS <<< "${SCALE_RATES}"
+SCALE_RATES_DISPLAY="${SCALE_RATES_ARGS[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
@@ -197,14 +199,34 @@ RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+NO_AUGMENTATION="${NO_AUGMENTATION:-0}"
+MIN_LR="${MIN_LR:-1e-6}"
+THRESHOLD="${THRESHOLD:-0.5}"
+ARCH_EXTRA_ARGS=()
+for flag in USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP NO_AUGMENTATION; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$USE_PRETRAIN" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_pretrain)
+[[ "$NO_DW_PARALLEL" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_dw_parallel)
+[[ "$CONCATENATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--concatenation)
+[[ "$AMP" == 0 ]] || ARCH_EXTRA_ARGS+=(--amp)
+[[ -z "$CHECKPOINT" ]] || ARCH_EXTRA_ARGS+=(--checkpoint "$CHECKPOINT")
+[[ "$NO_AUGMENTATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_augmentation)
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT NO_AUGMENTATION MIN_LR THRESHOLD
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -233,7 +255,10 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --min_lr "${MIN_LR}" \
+  --threshold "${THRESHOLD}" \
+  "${ARCH_EXTRA_ARGS[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -248,7 +273,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --weight_decay "${WEIGHT_DECAY}" \
   --clip "${CLIP}" \
   --scheduler "${SCHEDULER}" \
-  --scale_rates "${SCALE_RATES[@]}" \
+  --scale_rates "${SCALE_RATES_ARGS[@]}" \
   "${MULTI_SCALE_ARGS[@]}" \
   "${IMAGE_MODE_ARGS[@]}" \
   --n_gpu "${N_GPU}" \

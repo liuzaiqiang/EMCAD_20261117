@@ -124,7 +124,18 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 把实际解析后的路径写入日志；网络设置由检查点配置文件管理。
+SEED="${SEED:-2222}"
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+NO_SAVE_PREDICTIONS="${NO_SAVE_PREDICTIONS:-0}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_PROBABILITIES NO_SAVE_PREDICTIONS; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_PROBABILITIES" == 0 ]] || EXTRA_TEST_ARGS+=(--save_probabilities)
+[[ "$NO_SAVE_PREDICTIONS" == 0 ]] || EXTRA_TEST_ARGS+=(--no_save_predictions)
+
 PARAM_NAMES=(
+  SEED SAVE_PROBABILITIES NO_SAVE_PREDICTIONS
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -148,6 +159,8 @@ REMOVED_LOG_LINES
 # --save_probabilities要求同时保存归一化概率图；stdout/stderr追加日志，stdin断开。
 nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_polyp.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --split "${SPLIT}" \
@@ -159,7 +172,6 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_polyp.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 保存后台PID；stop_test_polyp.sh会核验PID文件和/proc中的RUN_ID后再发送信号。
