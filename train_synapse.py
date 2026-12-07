@@ -9,6 +9,7 @@
 
 # argparse 负责把命令行参数（例如 --batch_size 6）转换为 args 对象。
 import argparse
+import sys
 import math
 import json
 # datetime 用于输出当前训练入口启动到模型创建完成时的系统时间。
@@ -91,8 +92,8 @@ parser.add_argument('--synapse_topk_size', type=int, default=10,
                     help='maximum number of retained Synapse top-K checkpoints')
 parser.add_argument('--synapse_topk_dice_threshold', type=float, default=83.90,
                     help='inclusive Dice percentage threshold for top-K entry')
-# 此参数在当前 trainer.py 中不控制循环终止，只参与实验目录命名；实际迭代数由 epoch 数决定。
-parser.add_argument('--max_iterations', type=int, default=50000, help='maximum epoch number to train')
+# 只有显式传递正整数 max_iterations 时才限制 optimizer step；省略参数时保留原完整 epoch 行为。
+parser.add_argument('--max_iterations', type=int, default=50000, help='optional optimizer step cap when explicitly provided (0: unlimited)')
 parser.add_argument('--weight_decay', type=float, default=0.0001, help='AdamW weight decay')
 parser.add_argument('--ce_weight', type=float, default=0.3, help='cross-entropy loss weight')
 parser.add_argument('--dice_weight', type=float, default=0.7, help='Dice loss weight')
@@ -116,6 +117,9 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 真正解析当前进程的命令行；未显式传入的选项采用上方 default。
 args = parser.parse_args()
 import math
+args.max_iterations_explicit = any(token == '--max_iterations' or token.startswith('--max_iterations=') for token in sys.argv[1:])
+if args.max_iterations < 0 or args.max_epochs < 1:
+    parser.error('max_iterations must be nonnegative and max_epochs must be positive')
 if not all(math.isfinite(v) and v >= 0 for v in (args.weight_decay, args.ce_weight, args.dice_weight)) or args.ce_weight + args.dice_weight <= 0:
     parser.error("weight_decay and loss weights must be finite and nonnegative; at least one loss weight must be positive")
 # 与 Shell 启动器相同的校验，直接运行 Python 时也不接受不合法的结构参数。
