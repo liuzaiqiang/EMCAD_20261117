@@ -134,6 +134,8 @@ def parse_args():
     parser.add_argument("--base_lr", type=float, default=0.0001)
     # AdamW 解耦权重衰减。
     parser.add_argument("--weight_decay", type=float, default=0.0001)
+    parser.add_argument("--ce_weight", type=float, default=0.3)
+    parser.add_argument("--dice_weight", type=float, default=0.7)
     # 训练 DataLoader 子进程数；Windows 环境若多进程异常可显式设 0。
     parser.add_argument("--num_workers", type=int, default=4)
     # 请求 GPU 数；大于 1 时启用 DataParallel。
@@ -157,7 +159,11 @@ def parse_args():
     # auto 自动选 CUDA/CPU，也可显式传 cpu、cuda、cuda:1 等 torch device 字符串。
     parser.add_argument("--device", default="auto")
     # 实际解析命令行并返回配置对象。
-    return parser.parse_args()
+    args = parser.parse_args()
+    import math
+    if not all(math.isfinite(v) and v >= 0 for v in (args.weight_decay, args.ce_weight, args.dice_weight)) or args.ce_weight + args.dice_weight <= 0:
+        parser.error("weight_decay and loss weights must be finite and nonnegative; at least one loss weight must be positive")
+    return args
 
 
 # 把用户设备字符串转换为 torch.device。
@@ -466,6 +472,8 @@ def main():
                         ce_loss=ce_loss,
                         # 已构造的 4 类 DiceLoss 对象。
                         dice_loss=dice_loss,
+                        ce_weight=args.ce_weight,
+                        dice_weight=args.dice_weight,
                         # 损失调用结束，loss 为带梯度的标量 Tensor。
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
