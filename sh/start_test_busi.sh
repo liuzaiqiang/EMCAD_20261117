@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 # 取得当前脚本所在的项目根目录并切换过去，使数据、日志和辅助脚本的相对路径不受调用位置影响。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,8 +30,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -138,7 +142,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
 PARAM_NAMES=(
-  MODEL_TRACE
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR

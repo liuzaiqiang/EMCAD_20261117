@@ -940,6 +940,19 @@ class EMCAD(nn.Module):
         # 同一个 Module 多次调用在 PyTorch 中是合法的：每次根据当前输入重新计算权重图，但学习参数是同一份。
         self.sab = SAB()
 
+        # 两个研究模块独立实例化；关闭时没有任何新增 Parameter 或 buffer。
+        from lib.research_control import flags
+        enabled_a, enabled_b = flags()
+        if enabled_a or enabled_b:
+            from lib.research_pair import SkipRefiner, DecoderRefiner
+            import torch
+            # 不改变原有网络层初始化所消耗的 CPU 随机数序列。
+            with torch.random.fork_rng(devices=[]):
+                if enabled_a:
+                    self.research_a = nn.ModuleList([SkipRefiner(c) for c in channels[1:]])
+                if enabled_b:
+                    self.research_b = nn.ModuleList([DecoderRefiner(c) for c in channels[1:]])
+
     # x 是最深层 x4，skips 必须按 [x3,x2,x1] 从深到浅传入。
     def forward(self, x, skips):
         # 本方法没有显式检查 len(skips)、通道或尺寸。若顺序误传为 [x1,x2,x3]，通常会在 LGAG 卷积
@@ -964,7 +977,10 @@ class EMCAD(nn.Module):
         # LGAG3
         # skips[0] 是编码器 x3；LGAG 输出被门控的 x3，通道和分辨率不变。
         # 关键点：LGAG(g=d3,x=skip) 用 d3 决定保留 skip 的哪些空间位置，但返回值内容来源仍是 skip。
-        x3 = self.lgag3(g=d3, x=skips[0])
+        skip3 = skips[0]
+        if hasattr(self, 'research_a'):
+            skip3 = self.research_a[0](d3, skip3)
+        x3 = self.lgag3(g=d3, x=skip3)
 
         # Additive aggregation 3
         # 解码特征与筛选后的 skip 逐元素相加，不采用通道拼接，因此 d3 仍为 C3。
@@ -979,6 +995,8 @@ class EMCAD(nn.Module):
         d3 = self.sab(d3) * d3
         # 第三级多尺度卷积细化；输出形状保持不变。
         d3 = self.mscb3(d3)
+        if hasattr(self, 'research_b'):
+            d3 = self.research_b[0](d3, skips[0])
 
         # EUCB2
         # 再次二倍上采样并执行 C3 -> C2；PVTv2-B2 为 320 -> 128。
@@ -988,7 +1006,10 @@ class EMCAD(nn.Module):
         # LGAG2
         # 门控编码器 x2，输出保持 skips[1] 的 C2 通道。
         # x2 变量名在本函数内表示“门控后的第二级 skip”，不是编码器原始 x2 的原地改写。
-        x2 = self.lgag2(g=d2, x=skips[1])
+        skip2 = skips[1]
+        if hasattr(self, 'research_a'):
+            skip2 = self.research_a[1](d2, skip2)
+        x2 = self.lgag2(g=d2, x=skip2)
 
         # Additive aggregation 2
         # 与门控 skip 相加，形状保持 (B,C2,H/8,W/8)。
@@ -1002,6 +1023,8 @@ class EMCAD(nn.Module):
         d2 = self.sab(d2) * d2
         # 第二级多尺度卷积细化。
         d2 = self.mscb2(d2)
+        if hasattr(self, 'research_b'):
+            d2 = self.research_b[1](d2, skips[1])
 
         # EUCB1
         # 最后一次二倍上采样并执行 C2 -> C1；PVTv2-B2 为 128 -> 64。
@@ -1011,7 +1034,10 @@ class EMCAD(nn.Module):
         # LGAG1
         # 门控最高分辨率编码器特征 x1。
         # x1 往往包含最丰富的边界/纹理，也最容易带入背景噪声，因此仍需 LGAG 选择后再融合。
-        x1 = self.lgag1(g=d1, x=skips[2])
+        skip1 = skips[2]
+        if hasattr(self, 'research_a'):
+            skip1 = self.research_a[2](d1, skip1)
+        x1 = self.lgag1(g=d1, x=skip1)
 
         # Additive aggregation 1
         # 相加后 d1 保持 (B,C1,H/4,W/4)。
@@ -1025,6 +1051,8 @@ class EMCAD(nn.Module):
         # 最高分辨率解码特征的最终多尺度卷积细化。
         # 此行结束后 d1 通道仍是 channels[3]；类别数 num_classes 不在本类中出现。
         d1 = self.mscb1(d1)
+        if hasattr(self, 'research_b'):
+            d1 = self.research_b[2](d1, skips[2])
 
         # 返回顺序固定为从深到浅 [d4,d3,d2,d1]；网络封装器据此连接四个分割头。
         # 返回 list 而不是只返回 d1，是为了支持 deep supervision/mutation 等多输出训练策略；
