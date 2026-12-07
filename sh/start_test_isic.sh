@@ -42,7 +42,10 @@ conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
 
 
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 限定GPU并使测试日志无缓冲写出。
@@ -169,7 +172,8 @@ REMOVED_LOG_LINES
 
 # 整个续行块是一条nohup后台命令；模型结构由检查点旁config.json在test_isic.py中恢复。
 # 输出、错误、输入和RUN_ID的处理方式与其他启动器一致；--save_probabilities额外导出概率图。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_isic.py \
   --checkpoint "${CKPT}" \
   --seed "${SEED}" \
   "${EXTRA_TEST_ARGS[@]}" \
@@ -188,10 +192,8 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
 
 # 获取后台PID、写PID文件并报告日志及结果目录。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}"
