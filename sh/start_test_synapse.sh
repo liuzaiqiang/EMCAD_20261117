@@ -26,8 +26,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -94,7 +94,55 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
+# 启动命令可覆盖的额外参数（未指定时保持原有行为）。
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
+DETERMINISTIC="${DETERMINISTIC:-1}"
+NUM_WORKERS="${NUM_WORKERS:-0}"
+Z_SPACING="${Z_SPACING:-1}"
+case "${SAVE_VOLUMES}" in 0|1) ;; *) echo "[ERROR] SAVE_VOLUMES must be 0 or 1" >&2; exit 2 ;; esac
+NO_SAVE_VOLUMES="$((1-SAVE_VOLUMES))"
+ENCODER="${ENCODER:-}"
+EXPANSION_FACTOR="${EXPANSION_FACTOR:-}"
+LGAG_KS="${LGAG_KS:-}"
+ACTIVATION_MSCB="${ACTIVATION_MSCB:-}"
+PRETRAINED_DIR="${PRETRAINED_DIR:-}"
+IMG_SIZE="${IMG_SIZE:-}"
+SEED="${SEED:-}"
+NUM_CLASSES="${NUM_CLASSES:-}"
+KERNEL_SIZES="${KERNEL_SIZES:-}"
+OVERRIDE_FLAGS=()
+case "${NO_DW_PARALLEL}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${CONCATENATION}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${NO_SAVE_VOLUMES}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no-save-volumes) ;;
+  *) echo "[ERROR] NO_SAVE_VOLUMES must be 0 or 1" >&2; exit 2 ;;
+esac
+if [[ -n "${ENCODER}" ]]; then OVERRIDE_FLAGS+=(--encoder "${ENCODER}"); fi
+if [[ -n "${EXPANSION_FACTOR}" ]]; then OVERRIDE_FLAGS+=(--expansion_factor "${EXPANSION_FACTOR}"); fi
+if [[ -n "${LGAG_KS}" ]]; then OVERRIDE_FLAGS+=(--lgag_ks "${LGAG_KS}"); fi
+if [[ -n "${ACTIVATION_MSCB}" ]]; then OVERRIDE_FLAGS+=(--activation_mscb "${ACTIVATION_MSCB}"); fi
+if [[ -n "${PRETRAINED_DIR}" ]]; then OVERRIDE_FLAGS+=(--pretrained_dir "${PRETRAINED_DIR}"); fi
+if [[ -n "${IMG_SIZE}" ]]; then OVERRIDE_FLAGS+=(--img_size "${IMG_SIZE}"); fi
+if [[ -n "${SEED}" ]]; then OVERRIDE_FLAGS+=(--seed "${SEED}"); fi
+if [[ -n "${NUM_CLASSES}" ]]; then OVERRIDE_FLAGS+=(--num_classes "${NUM_CLASSES}"); fi
+if [[ -n "${KERNEL_SIZES}" ]]; then
+  read -r -a OVERRIDE_LIST <<< "${KERNEL_SIZES}"
+  OVERRIDE_FLAGS+=(--kernel_sizes "${OVERRIDE_LIST[@]}")
+fi
+
 PARAM_NAMES=(
+  NO_DW_PARALLEL CONCATENATION SAVE_VOLUMES DETERMINISTIC NUM_WORKERS Z_SPACING NO_SAVE_VOLUMES ENCODER EXPANSION_FACTOR LGAG_KS ACTIVATION_MSCB PRETRAINED_DIR IMG_SIZE SEED NUM_CLASSES KERNEL_SIZES
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -123,6 +171,10 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
   "${EXPORT_FLAGS[@]}" \
+  --deterministic "${DETERMINISTIC}" \
+  --num_workers "${NUM_WORKERS}" \
+  --z_spacing "${Z_SPACING}" \
+  "${OVERRIDE_FLAGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 

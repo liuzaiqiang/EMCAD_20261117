@@ -134,6 +134,8 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 # 固定 Python、NumPy、PyTorch 和 CUDA 随机状态。
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
+parser.add_argument('--num_workers', type=int, default=0)
+parser.add_argument('--z_spacing', type=float, default=1)
 args = parser.parse_args()
 from lib.research_261129 import checkpoint_flags
 if not args.train_config:
@@ -157,6 +159,12 @@ if args.train_config:
     )
     for config_key in config_keys_to_restore:
         if config_key in training_config:
+            option = '--' + config_key
+            explicit = any(t == option or t.startswith(option + '=') for t in sys.argv[1:])
+            if explicit:
+                if config_key in {'num_classes', 'encoder', 'expansion_factor', 'kernel_sizes', 'lgag_ks', 'activation_mscb', 'no_dw_parallel', 'concatenation'} and getattr(args, config_key) != training_config[config_key]:
+                    raise ValueError(option + ' conflicts with checkpoint architecture')
+                continue
             setattr(args, config_key, training_config[config_key])
     print('[INFO] Restored model/test settings from training config:', args.train_config)
 
@@ -184,7 +192,7 @@ def inference(args, model, test_save_path=None, result_dir=None):
     # args.Dataset 在主函数中被绑定为 Synapse_dataset；test_vol 分支读取完整 3D 病例。
     db_test = args.Dataset(base_dir=args.volume_path, split="test_vol", list_dir=args.list_dir, nclass=args.num_classes)
     # 每次只加载一个完整病例，避免额外预取大体积占用 RAM 或共享内存。
-    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=0)
+    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=args.num_workers)
     # 记录病例级迭代总数。
     logging.info("{} test iterations per epoch".format(len(testloader)))
     # eval 模式固定 BatchNorm 统计并关闭 Dropout 随机性。
@@ -212,7 +220,7 @@ def inference(args, model, test_save_path=None, result_dir=None):
         metric_i = test_single_volume(image, label, model, classes=args.num_classes,
                                       patch_size=[args.img_size, args.img_size],
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
-                                      test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
+                                      test_save_path=test_save_path, case=case_name, z_spacing=args.z_spacing, class_names=classes,
                                       benchmark=benchmark, save_png=args.save_png, confusion_out=confusion, research_report=research)
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
@@ -306,7 +314,7 @@ if __name__ == "__main__":
             # 总类别数，含背景。
             'num_classes': args.num_classes,
             # z方向间距配置；当前 inference 调用仍直接传 z_spacing=1。
-            'z_spacing': 1,
+            'z_spacing': args.z_spacing,
             # 结束 Synapse 子配置。
         },
         # 结束配置表。

@@ -24,8 +24,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -132,7 +132,56 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
+# 启动命令可覆盖的额外参数（未指定时保持原有行为）。
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+NO_SAVE_PREDICTIONS="${NO_SAVE_PREDICTIONS:-0}"
+ENCODER="${ENCODER:-}"
+EXPANSION_FACTOR="${EXPANSION_FACTOR:-}"
+LGAG_KS="${LGAG_KS:-}"
+ACTIVATION_MSCB="${ACTIVATION_MSCB:-}"
+PRETRAINED_DIR="${PRETRAINED_DIR:-}"
+IMG_SIZE="${IMG_SIZE:-}"
+SEED="${SEED:-}"
+MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-}"
+KERNEL_SIZES="${KERNEL_SIZES:-}"
+OVERRIDE_FLAGS=()
+case "${NO_DW_PARALLEL}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${CONCATENATION}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${SAVE_PROBABILITIES}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--save_probabilities) ;;
+  *) echo "[ERROR] SAVE_PROBABILITIES must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${NO_SAVE_PREDICTIONS}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_save_predictions) ;;
+  *) echo "[ERROR] NO_SAVE_PREDICTIONS must be 0 or 1" >&2; exit 2 ;;
+esac
+if [[ -n "${ENCODER}" ]]; then OVERRIDE_FLAGS+=(--encoder "${ENCODER}"); fi
+if [[ -n "${EXPANSION_FACTOR}" ]]; then OVERRIDE_FLAGS+=(--expansion_factor "${EXPANSION_FACTOR}"); fi
+if [[ -n "${LGAG_KS}" ]]; then OVERRIDE_FLAGS+=(--lgag_ks "${LGAG_KS}"); fi
+if [[ -n "${ACTIVATION_MSCB}" ]]; then OVERRIDE_FLAGS+=(--activation_mscb "${ACTIVATION_MSCB}"); fi
+if [[ -n "${PRETRAINED_DIR}" ]]; then OVERRIDE_FLAGS+=(--pretrained_dir "${PRETRAINED_DIR}"); fi
+if [[ -n "${IMG_SIZE}" ]]; then OVERRIDE_FLAGS+=(--img_size "${IMG_SIZE}"); fi
+if [[ -n "${SEED}" ]]; then OVERRIDE_FLAGS+=(--seed "${SEED}"); fi
+if [[ -n "${MERGE_INSTANCE_MASKS}" ]]; then OVERRIDE_FLAGS+=(--merge_instance_masks "${MERGE_INSTANCE_MASKS}"); fi
+if [[ -n "${KERNEL_SIZES}" ]]; then
+  read -r -a OVERRIDE_LIST <<< "${KERNEL_SIZES}"
+  OVERRIDE_FLAGS+=(--kernel_sizes "${OVERRIDE_LIST[@]}")
+fi
+
 PARAM_NAMES=(
+  NO_DW_PARALLEL CONCATENATION SAVE_PROBABILITIES NO_SAVE_PREDICTIONS ENCODER EXPANSION_FACTOR LGAG_KS ACTIVATION_MSCB PRETRAINED_DIR IMG_SIZE SEED MERGE_INSTANCE_MASKS KERNEL_SIZES
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -167,7 +216,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
+  "${OVERRIDE_FLAGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 获取后台PID、写PID文件并报告日志及结果目录。

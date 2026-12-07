@@ -310,7 +310,7 @@ def trainer_synapse(args, model, snapshot_path):
     # 这是保留的 SGD 备选方案
     # optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
     # 当前实际优化器是 AdamW；weight decay=1e-4 与论文第 4.1 节设置一致。
-    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=0.0001)
+    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=args.weight_decay)
     # TensorBoard 事件写入 snapshot_path/log，可用 total_loss 与 lr 曲线观察训练。
     writer = SummaryWriter(snapshot_path + '/log')
     # 全局迭代计数从 0 开始，每处理一个 batch 后加 1。
@@ -387,7 +387,7 @@ def trainer_synapse(args, model, snapshot_path):
                 # 当前 batch 的总损失从 0 开始；首次加 Tensor 后自动变为带梯度的标量 Tensor。
                 loss = 0.0
                 # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
-                w_ce, w_dice = 0.3, 0.7
+                w_ce, w_dice = args.ce_weight, args.dice_weight
                 # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
                 for s in ss:
                     # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。

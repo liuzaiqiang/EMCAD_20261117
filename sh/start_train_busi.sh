@@ -25,8 +25,8 @@ export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-1}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -89,7 +89,7 @@ MIN_LR="${MIN_LR:-1e-6}"
 
 # DataLoader、随机性、验证/保存周期、调试上限和设备选择。
 NUM_WORKERS="${NUM_WORKERS:-8}"
-KERNEL_SIZES=(1 3 5)
+read -r -a KERNEL_SIZES <<< "${KERNEL_SIZES[*]:-1 3 5}"
 KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
@@ -166,7 +166,47 @@ LOG_FILE="${LOG_DIR}/${RUN_ID}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BA
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE=disabled_for_BUSI
+# 启动命令可覆盖的额外参数（未指定时保持原有行为）。
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+case "${USE_PRETRAIN}" in 0|1) ;; *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2 ;; esac
+NO_PRETRAIN="${NO_PRETRAIN:-$((1-USE_PRETRAIN))}"
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+NO_AUGMENTATION="${NO_AUGMENTATION:-0}"
+MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+OVERRIDE_FLAGS=()
+case "${NO_PRETRAIN}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_pretrain) ;;
+  *) echo "[ERROR] NO_PRETRAIN must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${NO_DW_PARALLEL}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${CONCATENATION}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${AMP}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--amp) ;;
+  *) echo "[ERROR] AMP must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${NO_AUGMENTATION}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_augmentation) ;;
+  *) echo "[ERROR] NO_AUGMENTATION must be 0 or 1" >&2; exit 2 ;;
+esac
+if [[ -n "${CHECKPOINT}" ]]; then OVERRIDE_FLAGS+=(--checkpoint "${CHECKPOINT}"); fi
+
 PARAM_NAMES=(
+  USE_PRETRAIN
+  NO_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP NO_AUGMENTATION MERGE_INSTANCE_MASKS CHECKPOINT
   MODEL_TRACE
   DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
@@ -221,6 +261,8 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_busi.py \
   --max_train_batches "${MAX_TRAIN_BATCHES}" \
   --max_valid_cases "${MAX_VALID_CASES}" \
   --device "${DEVICE}" \
+  --merge_instance_masks "${MERGE_INSTANCE_MASKS}" \
+  "${OVERRIDE_FLAGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 保存后台PID；停止脚本会同时核对PID文件和RUN_ID环境，降低PID复用误杀风险。

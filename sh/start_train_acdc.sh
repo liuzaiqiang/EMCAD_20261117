@@ -26,8 +26,8 @@ export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭�
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -85,11 +85,11 @@ DATASET="ACDC"
 BASE_LR="${BASE_LR:-1e-4}"
 SUPERVISION="${SUPERVISION:-mutation}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
-ENCODER="pvt_v2_b2"
-EXPANSION_FACTOR="2"
-LGAG_KS="3"
-ACTIVATION_MSCB="relu6"
-KERNEL_SIZES=(1 3 5)
+ENCODER="${ENCODER:-pvt_v2_b2}"
+EXPANSION_FACTOR="${EXPANSION_FACTOR:-2}"
+LGAG_KS="${LGAG_KS:-3}"
+ACTIVATION_MSCB="${ACTIVATION_MSCB:-relu6}"
+read -r -a KERNEL_SIZES <<< "${KERNEL_SIZES[*]:-1 3 5}"
 KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
 
 
@@ -132,7 +132,48 @@ mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_imgSize_${IMG_SIZE}_batchSize_${BATCH_SIZE}_lr_${BASE_LR}_max_epochs_${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+# 启动命令可覆盖的额外参数（未指定时保持原有行为）。
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+case "${USE_PRETRAIN}" in 0|1) ;; *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2 ;; esac
+NO_PRETRAIN="${NO_PRETRAIN:-$((1-USE_PRETRAIN))}"
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
+CE_WEIGHT="${CE_WEIGHT:-0.3}"
+DICE_WEIGHT="${DICE_WEIGHT:-0.7}"
+VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
+INFERENCE_BATCH_SIZE="${INFERENCE_BATCH_SIZE:-8}"
+MAX_TRAIN_BATCHES="${MAX_TRAIN_BATCHES:-0}"
+MAX_VALID_VOLUMES="${MAX_VALID_VOLUMES:-0}"
+DEVICE="${DEVICE:-auto}"
+CHECKPOINT="${CHECKPOINT:-}"
+OVERRIDE_FLAGS=()
+case "${NO_PRETRAIN}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_pretrain) ;;
+  *) echo "[ERROR] NO_PRETRAIN must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${NO_DW_PARALLEL}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${CONCATENATION}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+case "${AMP}" in
+  0) ;;
+  1) OVERRIDE_FLAGS+=(--amp) ;;
+  *) echo "[ERROR] AMP must be 0 or 1" >&2; exit 2 ;;
+esac
+if [[ -n "${CHECKPOINT}" ]]; then OVERRIDE_FLAGS+=(--checkpoint "${CHECKPOINT}"); fi
+
 PARAM_NAMES=(
+  USE_PRETRAIN
+  NO_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP WEIGHT_DECAY CE_WEIGHT DICE_WEIGHT VALIDATE_EVERY INFERENCE_BATCH_SIZE MAX_TRAIN_BATCHES MAX_VALID_VOLUMES DEVICE CHECKPOINT
   MODEL_TRACE
   DYSAMPLE_ENABLED POINTREND_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
@@ -175,6 +216,15 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --n_gpu "${N_GPU}" \
   --deterministic "${DETERMINISTIC}" \
   --seed "${SEED}" \
+  --weight_decay "${WEIGHT_DECAY}" \
+  --ce_weight "${CE_WEIGHT}" \
+  --dice_weight "${DICE_WEIGHT}" \
+  --validate_every "${VALIDATE_EVERY}" \
+  --inference_batch_size "${INFERENCE_BATCH_SIZE}" \
+  --max_train_batches "${MAX_TRAIN_BATCHES}" \
+  --max_valid_volumes "${MAX_VALID_VOLUMES}" \
+  --device "${DEVICE}" \
+  "${OVERRIDE_FLAGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 保存刚启动后台任务的PID；脚本本身成功结束不代表训练完成，只表示启动和PID记录成功。

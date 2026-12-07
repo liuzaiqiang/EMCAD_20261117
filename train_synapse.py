@@ -108,6 +108,10 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 # 同一份数据、代码和环境下，固定种子用于尽量复现实验随机序列。
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 真正解析当前进程的命令行；未显式传入的选项采用上方 default。
+parser.add_argument('--weight_decay', type=float, default=0.0001)
+parser.add_argument('--ce_weight', type=float, default=0.3)
+parser.add_argument('--dice_weight', type=float, default=0.7)
+parser.add_argument('--z_spacing', type=float, default=1)
 args = parser.parse_args()
 from lib.research_261129 import capture_training_flags
 capture_training_flags(args)
@@ -151,7 +155,7 @@ if __name__ == "__main__":
             # 背景加 8 个器官的总类别数。
             'num_classes': args.num_classes,
             # 体数据 z 方向间距；这里固定 1，主要影响带物理距离的指标/保存元数据。
-            'z_spacing': 1,
+            'z_spacing': args.z_spacing,
             # 结束 Synapse 配置字典。
         },
         # 结束整个数据集配置映射。

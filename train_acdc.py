@@ -133,6 +133,8 @@ def parse_args():
     # AdamW 初始学习率。
     parser.add_argument("--base_lr", type=float, default=0.0001)
     # AdamW 解耦权重衰减。
+    parser.add_argument("--ce_weight", type=float, default=0.3)
+    parser.add_argument("--dice_weight", type=float, default=0.7)
     parser.add_argument("--weight_decay", type=float, default=0.0001)
     # 训练 DataLoader 子进程数；Windows 环境若多进程异常可显式设 0。
     parser.add_argument("--num_workers", type=int, default=4)
@@ -467,6 +469,8 @@ def main():
                         ce_loss=ce_loss,
                         # 已构造的 4 类 DiceLoss 对象。
                         dice_loss=dice_loss,
+                        ce_weight=args.ce_weight,
+                        dice_weight=args.dice_weight,
                         # 损失调用结束，loss 为带梯度的标量 Tensor。
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
