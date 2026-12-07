@@ -95,6 +95,15 @@ if [[ "${EMCAD_QUEUE_WORKER:-0}" != 1 ]]; then
     QUEUE_PID=$!
     printf '%s\n' "${QUEUE_PID}" > "${QUEUE_PID_FILE}"
     printf '[QUEUE] PID=%s\n[QUEUE] PID_FILE=%s\n[QUEUE] LOG_FILE=%s\n' "${QUEUE_PID}" "${QUEUE_PID_FILE}" "${QUEUE_LOG}"
+    echo "[QUEUE] EXIT_CODE_FILE=${QUEUE_LOG%.log}.exit_code"
+    sleep 0.2
+    if [[ -s "${QUEUE_LOG%.log}.exit_code" ]]; then
+      exit "$(cat "${QUEUE_LOG%.log}.exit_code")"
+    fi
+    if ! kill -0 "$QUEUE_PID" 2>/dev/null; then
+      echo "[ERROR] Queue disappeared during launch; inspect $QUEUE_LOG" >&2
+      exit 1
+    fi
     exit 0
   fi
   printf '%s\n' "$$" > "${QUEUE_PID_FILE}"
@@ -104,7 +113,13 @@ else
 fi
 
 # 记录异常退出，避免 Conda 激活、数据路径校验等早期失败没有明确结尾。
-trap 'status=$?; printf "[QUEUE] exit_code=%s\n" "$status"' EXIT
+QUEUE_EXIT_FILE="${QUEUE_LOG%.log}.exit_code"
+queue_finish() {
+  local rc=$?
+  printf '%s\n' "$rc" > "${QUEUE_EXIT_FILE}.tmp" && mv -f "${QUEUE_EXIT_FILE}.tmp" "${QUEUE_EXIT_FILE}"
+  printf '[QUEUE] exit_code=%s\n' "$rc"
+}
+trap queue_finish EXIT
 cd "${PROJECT_DIR}"
 
 echo "[QUEUE] 启动器=${LAUNCHER}"
@@ -138,7 +153,7 @@ for requested_seed in "$@"; do
   echo "[QUEUE] 开始 dataset=${DATASET_KEY} seed=${SEED} 时间=$(date '+%F %T')"
 
   # source 而不是启动一个独立 shell：训练启动器设置的 PID 因此仍对应当前 shell
-  # 的后台子进程，下面的 wait 能准确取得 Python 训练进程的结束状态。
+  # 的后台监督进程，下面的 wait 获取监督器转发的真实 Python 退出状态。
   # 各启动器使用 BASH_SOURCE 计算自身路径，source 时仍会指向对应的 start_train 文件。
   unset PID
   source "${LAUNCHER}"
@@ -150,7 +165,7 @@ for requested_seed in "$@"; do
     exit 3
   fi
   ACTIVE_TRAIN_PID="${PID}"
-  echo "[QUEUE] 等待训练 PID=${ACTIVE_TRAIN_PID} seed=${SEED}"
+  echo "[QUEUE] 等待训练 supervisor PID=${ACTIVE_TRAIN_PID} seed=${SEED} python_pid=$(cat "${PID_FILE}")"
 
   # wait 会阻塞到本次训练真正退出。捕获非零状态后按策略停止或继续；
   # 成功退出后才进入下一轮，因此同一队列不会同时占用 GPU 训练多个 seed。

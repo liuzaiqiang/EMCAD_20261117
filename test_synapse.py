@@ -216,6 +216,8 @@ def inference(args, model, test_save_path=None, result_dir=None):
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
                                       test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
                                       benchmark=benchmark, save_png=args.save_png, confusion_out=confusion, research_report=research)
+        # 当前病例图像与标签不再需要；释放引用后再读取下一病例。
+        del image, label, sampled_batch
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
         case_means.append((case_name, np.mean(metric_i, axis=0).tolist()))
