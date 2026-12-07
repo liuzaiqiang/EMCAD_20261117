@@ -54,7 +54,10 @@ cd "${PROJECT_DIR}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 
@@ -202,7 +205,8 @@ PARAM_NAMES=(
 
 # 单个多行后台命令：nohup防终端断开，env RUN_ID供stop脚本核验，python -u关闭解释器缓冲。
 # stdout追加日志、stderr并入stdout、stdin断开；没有传scale_rates且train_busi.py会强制禁用多尺度。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_busi.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler train_busi.py \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --output_dir "${OUTPUT_DIR}" \
@@ -239,10 +243,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_busi.py \
 
 # 保存后台PID；停止脚本会同时核对PID文件和RUN_ID环境，降低PID复用误杀风险。
 PID=$!
-
-echo "${PID}" > "${PID_FILE}"
-
-echo "[INFO] PID=${PID}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"

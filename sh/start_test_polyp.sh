@@ -38,7 +38,10 @@ CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 选择GPU并关闭Python标准流缓冲。
@@ -157,7 +160,8 @@ REMOVED_LOG_LINES
 
 # 单个多行命令块：nohup+后台执行，RUN_ID注入进程环境，-u关闭Python缓冲。
 # --save_probabilities要求同时保存归一化概率图；stdout/stderr追加日志，stdin断开。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_polyp.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_polyp.py \
   --checkpoint "${CKPT}" \
   --seed "${SEED}" \
   "${EXTRA_TEST_ARGS[@]}" \
@@ -176,10 +180,8 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_polyp.py \
 
 # 保存后台PID；stop_test_polyp.sh会核验PID文件和/proc中的RUN_ID后再发送信号。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}"
