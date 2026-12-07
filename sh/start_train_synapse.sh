@@ -77,10 +77,10 @@ ROOT_PATH="${ROOT_PATH:-${PROJECT_DIR}/../../../../data/Synapse/train_npz}"
 VOLUME_PATH="${VOLUME_PATH:-${PROJECT_DIR}/../../../../data/Synapse/test_vol_h5}"
 LIST_DIR="${LIST_DIR:-${PROJECT_DIR}/../../../../data/Synapse/lists/lists_Synapse}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth}"
-IMG_SIZE=224
-BATCH_SIZE=16
-SUPERVISION="mutation"
-BASE_LR=1e-4
+IMG_SIZE="${IMG_SIZE:-224}"
+BATCH_SIZE="${BATCH_SIZE:-16}"
+SUPERVISION="${SUPERVISION:-mutation}"
+BASE_LR="${BASE_LR:-1e-4}"
 
 # 编码器是特征提取网络的结构名称；默认 PVTv2-B2 与 train_synapse.py 原有默认值一致。
 # 可在启动队列前写 ENCODER=pvt_v2_b0 或 ENCODER=resnet34 来切换整个队列的结构。
@@ -98,9 +98,10 @@ PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}
 # EMCAD 解码器的主要结构参数；这里显式传给 Python，避免以后 Python 默认值改动造成实验漂移。
 EXPANSION_FACTOR="${EXPANSION_FACTOR:-2}"
 #MSDC 的三个深度卷积核；数组展开后对应 --kernel_sizes 1 3 5。
-KERNEL_SIZES=(1 3 5)
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
 # 普通字符串供参数清单打印完整数组；Bash 对数组执行 ${!name} 时只会打印首项。
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 
 LGAG_KS="${LGAG_KS:-3}"
 
@@ -165,14 +166,19 @@ esac
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_encoder_${ENCODER}_imgSize_${IMG_SIZE}_supervision_${SUPERVISION}_bs_${BATCH_SIZE}_seed_${SEED}_lr_${BASE_LR}_maxepo_${MAX_EPOCHS}_ts_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+MAX_ITERATIONS="${MAX_ITERATIONS:-50000}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
+CE_WEIGHT="${CE_WEIGHT:-0.3}"
+DICE_WEIGHT="${DICE_WEIGHT:-0.7}"
 PARAM_NAMES=(
+  MAX_ITERATIONS WEIGHT_DECAY CE_WEIGHT DICE_WEIGHT
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -208,12 +214,16 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_synapse.py \
   --img_size "${IMG_SIZE}" \
   --batch_size "${BATCH_SIZE}" \
   --max_epochs "${MAX_EPOCHS}" \
+  --max_iterations "${MAX_ITERATIONS}" \
+  --weight_decay "${WEIGHT_DECAY}" \
+  --ce_weight "${CE_WEIGHT}" \
+  --dice_weight "${DICE_WEIGHT}" \
   --base_lr "${BASE_LR}" \
   --seed "${SEED}" \
   --encoder "${ENCODER}" \
   --pretrained_dir "${PRETRAINED_DIR}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
   "${ARCH_FLAGS[@]}" \
