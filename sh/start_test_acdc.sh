@@ -91,7 +91,18 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将测试专属数据路径、推理批量和运行标识写入日志；模型配置由配置文件统一记录。
+SEED="${SEED:-2222}"
+SAVE_NII="${SAVE_NII:-1}"
+SAVE_NPZ="${SAVE_NPZ:-1}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_NII SAVE_NPZ; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_NII" == 0 ]] || EXTRA_TEST_ARGS+=(--save_nii)
+[[ "$SAVE_NPZ" == 0 ]] || EXTRA_TEST_ARGS+=(--save_npz)
+
 PARAM_NAMES=(
+  SEED SAVE_NII SAVE_NPZ
   MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -115,6 +126,8 @@ echo "[INFO] RUN_ID=${RUN_ID}"
 # --save_nii和--save_npz分别请求保存医学影像格式预测与数组结果；输出追加日志、错误合并、输入断开并转入后台。
 nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --root_path "${ROOT_PATH}" \
   --list_dir "${LIST_DIR}" \
   --output_dir "${TEST_SAVE_DIR}" \
@@ -124,8 +137,6 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --z_spacing "${Z_SPACING}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_nii \
-  --save_npz \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $!取得刚启动的后台测试进程PID；先报告，再写入与RUN_ID同名的PID文件。
