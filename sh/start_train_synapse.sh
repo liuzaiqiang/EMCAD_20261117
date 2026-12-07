@@ -77,10 +77,26 @@ ROOT_PATH="${ROOT_PATH:-${PROJECT_DIR}/../../../../data/Synapse/train_npz}"
 VOLUME_PATH="${VOLUME_PATH:-${PROJECT_DIR}/../../../../data/Synapse/test_vol_h5}"
 LIST_DIR="${LIST_DIR:-${PROJECT_DIR}/../../../../data/Synapse/lists/lists_Synapse}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth}"
-IMG_SIZE=224
-BATCH_SIZE=16
-SUPERVISION="mutation"
-BASE_LR=1e-4
+# 外部环境变量优先；未设置或为空时保留该分支历史默认值。
+IMG_SIZE="${IMG_SIZE:-224}"
+BATCH_SIZE="${BATCH_SIZE:-16}"
+SUPERVISION="${SUPERVISION:-mutation}"
+BASE_LR="${BASE_LR:-1e-4}"
+
+# EMCAD 固定倍数上采样，输入高宽应为 32 的倍数。
+if [[ ! "${IMG_SIZE}" =~ ^[1-9][0-9]*$ ]] || (( IMG_SIZE % 32 != 0 )); then
+  echo "[ERROR] IMG_SIZE must be a positive multiple of 32" >&2; exit 2
+fi
+[[ "${BATCH_SIZE}" =~ ^[1-9][0-9]*$ ]] || {
+  echo "[ERROR] BATCH_SIZE must be a positive integer" >&2; exit 2;
+}
+case "${SUPERVISION}" in
+  mutation|deep_supervision|last_layer) ;;
+  *) echo "[ERROR] SUPERVISION must be mutation, deep_supervision or last_layer" >&2; exit 2 ;;
+esac
+"${PYTHON_BIN}" -c 'import math,sys; x=float(sys.argv[1]); sys.exit(0 if math.isfinite(x) and x > 0 else 1)' "${BASE_LR}" || {
+  echo "[ERROR] BASE_LR must be a finite positive number" >&2; exit 2;
+}
 
 # 编码器是特征提取网络的结构名称；默认 PVTv2-B2 与 train_synapse.py 原有默认值一致。
 # 可在启动队列前写 ENCODER=pvt_v2_b0 或 ENCODER=resnet34 来切换整个队列的结构。
@@ -97,10 +113,18 @@ USE_PRETRAIN="${USE_PRETRAIN:-1}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
 # EMCAD 解码器的主要结构参数；这里显式传给 Python，避免以后 Python 默认值改动造成实验漂移。
 EXPANSION_FACTOR="${EXPANSION_FACTOR:-2}"
-#MSDC 的三个深度卷积核；数组展开后对应 --kernel_sizes 1 3 5。
-KERNEL_SIZES=(1 3 5)
-# 普通字符串供参数清单打印完整数组；Bash 对数组执行 ${!name} 时只会打印首项。
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+# 支持 KERNEL_SIZES="1 3 5 7"；原始字符串和 CLI 数组分离，避免队列反复 source 后丢失参数。
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+if (( ${#KERNEL_SIZES_ARGS[@]} == 0 )); then
+  echo "[ERROR] KERNEL_SIZES must contain positive odd integers" >&2; exit 2
+fi
+for kernel in "${KERNEL_SIZES_ARGS[@]}"; do
+  if [[ ! "${kernel}" =~ ^[1-9][0-9]*$ ]] || (( kernel % 2 == 0 )); then
+    echo "[ERROR] KERNEL_SIZES must contain positive odd integers; got: ${kernel}" >&2; exit 2
+  fi
+done
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 
 LGAG_KS="${LGAG_KS:-3}"
 
@@ -165,7 +189,7 @@ esac
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
@@ -213,7 +237,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_synapse.py \
   --encoder "${ENCODER}" \
   --pretrained_dir "${PRETRAINED_DIR}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
   "${ARCH_FLAGS[@]}" \
