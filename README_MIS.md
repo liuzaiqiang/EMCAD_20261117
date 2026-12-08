@@ -9,7 +9,7 @@ A：尺度像素选择（LGAG 前处理跳连）；B：面积感知调谐（MSCB
 ## 文献归因
 A：Selective Kernel Networks (CVPR 2019) https://doi.org/10.1109/CVPR.2019.00060
 
-B：CaraNet (Med Phys 2023) https://pubmed.ncbi.nlm.nih.gov/36820234/
+B：CaraNet (Journal of Medical Imaging, 2023) https://pubmed.ncbi.nlm.nih.gov/36820234/
 
 属于文献启发的重新设计，非官方复现；未证明20%差异或投稿创新性，不能承诺每个模块涨点。
 
