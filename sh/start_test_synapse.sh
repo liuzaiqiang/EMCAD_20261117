@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 export MPLBACKEND="${MPLBACKEND:-Agg}"
 
 
@@ -26,8 +30,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -38,7 +42,10 @@ CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 
@@ -94,8 +101,19 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
+SEED="${SEED:-}"  # unset: restore training seed from checkpoint config
+DETERMINISTIC="${DETERMINISTIC:-1}"
+SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
+EXTRA_TEST_ARGS=()
+[[ -z "$SEED" ]] || EXTRA_TEST_ARGS+=(--seed "$SEED")
+for flag in SAVE_VOLUMES; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_VOLUMES" == 1 ]] || EXTRA_TEST_ARGS+=(--no-save-volumes)
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  SEED DETERMINISTIC SAVE_VOLUMES
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -118,6 +136,8 @@ PARAM_NAMES=(
 nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_synapse.py \
   --dataset "${DATASET}" \
   --checkpoint "${CKPT}" \
+  --deterministic "${DETERMINISTIC}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --train_config "${TRAIN_CONFIG}" \
   --test_save_dir "${TEST_SAVE_DIR}" \
   --volume_path "${VOLUME_PATH}" \
@@ -126,19 +146,7 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 
-SUPERVISOR_PID=$!
-echo "${SUPERVISOR_PID}" > "${RUN_DIR}/supervisor.pid"
-for ((attempt=0; attempt<100; attempt++)); do
-  [[ -s "${PID_FILE}" ]] && break
-  kill -0 "${SUPERVISOR_PID}" 2>/dev/null || break
-  sleep 0.02
-done
-if [[ ! -s "${PID_FILE}" ]]; then
-  echo "[ERROR] Test supervisor failed to publish Python PID; inspect ${LOG_FILE}" >&2
-  exit 1
-fi
-echo "[INFO] PID=$(cat "${PID_FILE}")"
-echo "[INFO] SUPERVISOR_PID=${SUPERVISOR_PID}"
-echo "[INFO] PID_FILE=${PID_FILE}"
-echo "[INFO] EXIT_CODE_FILE=${EXIT_CODE_FILE}"
+PID=$!
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
