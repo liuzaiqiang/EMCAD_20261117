@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 # 获取项目根绝对路径并切换过去，统一相对路径解析。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,8 +28,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -38,7 +42,10 @@ conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
 
 
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 限定GPU并使测试日志无缓冲写出。
@@ -132,8 +139,19 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
+SEED="${SEED:-2222}"
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+NO_SAVE_PREDICTIONS="${NO_SAVE_PREDICTIONS:-0}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_PROBABILITIES NO_SAVE_PREDICTIONS; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_PROBABILITIES" == 0 ]] || EXTRA_TEST_ARGS+=(--save_probabilities)
+[[ "$NO_SAVE_PREDICTIONS" == 0 ]] || EXTRA_TEST_ARGS+=(--no_save_predictions)
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  SEED SAVE_PROBABILITIES NO_SAVE_PREDICTIONS
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -154,8 +172,11 @@ REMOVED_LOG_LINES
 
 # 整个续行块是一条nohup后台命令；模型结构由检查点旁config.json在test_isic.py中恢复。
 # 输出、错误、输入和RUN_ID的处理方式与其他启动器一致；--save_probabilities额外导出概率图。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_isic.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --split "${SPLIT}" \
@@ -167,15 +188,12 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 获取后台PID、写PID文件并报告日志及结果目录。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}"
