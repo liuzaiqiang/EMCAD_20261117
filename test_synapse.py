@@ -145,6 +145,8 @@ if args.train_config:
         raise FileNotFoundError('Training config not found: {}'.format(args.train_config))
     with open(args.train_config, 'r', encoding='utf-8') as config_stream:
         training_config = json.load(config_stream)
+    from lib.research_control import restore_flags
+    restore_flags(args, training_config)
     if training_config.get('dataset', 'Synapse') != 'Synapse':
         raise ValueError('The selected training config is not for Synapse: {}'.format(args.train_config))
     config_keys_to_restore = (
@@ -154,6 +156,8 @@ if args.train_config:
         'max_iterations', 'max_epochs', 'batch_size', 'base_lr', 'img_size', 'seed',
     )
     for config_key in config_keys_to_restore:
+        if config_key == 'seed' and any(token == '--seed' or token.startswith('--seed=') for token in sys.argv[1:]):
+            continue
         if config_key in training_config:
             setattr(args, config_key, training_config[config_key])
     print('[INFO] Restored model/test settings from training config:', args.train_config)
@@ -212,6 +216,8 @@ def inference(args, model, test_save_path=None, result_dir=None):
                                       # z_spacing=1 用于保存体数据间距；class_names 用于叠加图图例和日志语义。
                                       test_save_path=test_save_path, case=case_name, z_spacing=1, class_names=classes,
                                       benchmark=benchmark, save_png=args.save_png, confusion_out=confusion, research_report=research)
+        # 当前病例图像与标签不再需要；释放引用后再读取下一病例。
+        del image, label, sampled_batch
         # 把当前 [8,4] 指标矩阵加到跨病例累计值。
         metric_list += np.array(metric_i)
         case_means.append((case_name, np.mean(metric_i, axis=0).tolist()))
