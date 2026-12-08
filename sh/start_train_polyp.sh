@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-1}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-1}"
+export RESEARCH_B="${RESEARCH_B:-1}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 
 
@@ -31,8 +35,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -47,7 +51,10 @@ conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
 
 
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 N_GPU="${N_GPU:-1}"
 
@@ -82,13 +89,15 @@ WEIGHT_DECAY="${WEIGHT_DECAY:-1e-4}"
 # 在医学图像分割里，比如多数据集训练、难样本较多、loss 权重较大时，CLIP=0.5可以避免某一批难样本把参数更新幅度拉得过大。
 #总计：CLIP=0.5 通常决定的是：反向传播后，模型梯度允许的最大更新幅度上限。它主要用来稳定训练、防止梯度爆炸；值越小更新越保守，值越大更新越激进。
 CLIP="${CLIP:-0.5}"
-SCHEDULER=constant
+SCHEDULER="${SCHEDULER:-constant}"
 
 NUM_WORKERS="${NUM_WORKERS:-8}"
-SCALE_RATES=(0.75 1.0 1.25)
-SCALE_RATES_DISPLAY="${SCALE_RATES[*]}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+SCALE_RATES="${SCALE_RATES:-0.75 1.0 1.25}"
+IFS=$' \t' read -r -a SCALE_RATES_ARGS <<< "${SCALE_RATES}"
+SCALE_RATES_DISPLAY="${SCALE_RATES_ARGS[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
@@ -145,6 +154,8 @@ if [[ "${INPUT_CHANNELS}" == "1" ]]; then IMAGE_MODE_ARGS+=(--grayscale); fi
 DATA_ROOT="${DATA_ROOT:-${PROJECT_DIR}/../../../../data/polyp/target}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth/${DATASET}}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # 白名单正则只允许安全文件名字符，防止DATASET_NAME把路径拼接到意外目录；失败退出码为1。
 [[ "${DATASET_NAME}" =~ ^[A-Za-z0-9._-]+$ ]] || {
@@ -174,7 +185,7 @@ test -d "${DATA_ROOT}/${DATASET_NAME}/val/masks" || {
 }
 
 # PVTv2编码器需要与名称对应的本地预训练权重；ResNet等其他编码器跳过此文件检查。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+if [[ "$USE_PRETRAIN" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -193,15 +204,34 @@ RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+NO_AUGMENTATION="${NO_AUGMENTATION:-0}"
+MIN_LR="${MIN_LR:-1e-6}"
+THRESHOLD="${THRESHOLD:-0.5}"
+ARCH_EXTRA_ARGS=()
+for flag in USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP NO_AUGMENTATION; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$USE_PRETRAIN" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_pretrain)
+[[ "$NO_DW_PARALLEL" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_dw_parallel)
+[[ "$CONCATENATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--concatenation)
+[[ "$AMP" == 0 ]] || ARCH_EXTRA_ARGS+=(--amp)
+[[ -z "$CHECKPOINT" ]] || ARCH_EXTRA_ARGS+=(--checkpoint "$CHECKPOINT")
+[[ "$NO_AUGMENTATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_augmentation)
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT NO_AUGMENTATION MIN_LR THRESHOLD
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -222,14 +252,18 @@ PARAM_NAMES=(
 
 # 单个多行命令块：nohup忽略挂断，env注入RUN_ID供stop脚本从/proc校验，python -u关闭解释器输出缓冲。
 # 参数固定使用[1,3,5]并行尺度、constant调度和0.75/1/1.25多尺度训练；末尾重定向日志、断开stdin并放入后台。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler train_polyp.py \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --output_dir "${OUTPUT_DIR}" \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --min_lr "${MIN_LR}" \
+  --threshold "${THRESHOLD}" \
+  "${ARCH_EXTRA_ARGS[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -244,7 +278,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --weight_decay "${WEIGHT_DECAY}" \
   --clip "${CLIP}" \
   --scheduler "${SCHEDULER}" \
-  --scale_rates "${SCALE_RATES[@]}" \
+  --scale_rates "${SCALE_RATES_ARGS[@]}" \
   "${MULTI_SCALE_ARGS[@]}" \
   "${IMAGE_MODE_ARGS[@]}" \
   --n_gpu "${N_GPU}" \
@@ -259,9 +293,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
 
 # $!取得最近后台进程PID；写入PID文件后，stop_train_polyp.sh会同时校验PID和RUN_ID再停止。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
