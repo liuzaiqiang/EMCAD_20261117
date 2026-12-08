@@ -7,8 +7,8 @@
 A：小目标空洞聚合（LGAG 前，处理原跳连）；B：反向遗漏挖掘（MSCB 后，处理解码输出、参考原跳连）。三级解码各独立实例化。A：并行深度卷积 dilation 1/2/3，用局部解码条件预测像素级尺度分配；不同于 CaraNet CFP+轴向注意力链，直接将尺度竞争用于跳连残差。B：解码特征产生占据代理而非真实类别预测，在低占据但有跳连对比证据的位置修正；不同于 PraNet 从分割概率反向注意力逐级细化，使用类别无关的特征代理并保留残差。A 捕获尺度变化，B 补充遗漏。
 
 ## 文献归因
-- A：CaraNet (Med Phys 2023) https://pubmed.ncbi.nlm.nih.gov/36820234/
-- B：PraNet (MICCAI 2020) https://link.springer.com/book/10.1007/978-3-030-59725-2?page=2
+- A：CaraNet (Journal of Medical Imaging, 2023) https://pubmed.ncbi.nlm.nih.gov/36820234/
+- B：PraNet (MICCAI 2020) https://doi.org/10.1007/978-3-030-59725-2_26
 以上为设计灵感，不是原论文官方复现；实际差异描述见上，未证明相较所有既有工作存在20%结构差异或论文新颖性。
 
 ## 训练与验证
