@@ -13,6 +13,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 # 从本文件位置推导项目根，使相对数据和脚本路径不受启动目录影响。
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,8 +34,8 @@ PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL

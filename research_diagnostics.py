@@ -204,7 +204,7 @@ class Report:
                     score=d["dice_unified"]
                     if score is not None and (best is None or score<best):best,z=score,i
             pp,gg=(p[z],g[z]) if z is not None else (p,g)
-            if pp.ndim==2:
+            if pp.ndim==2 and os.environ.get("SAVE_ERROR_MAPS", "1") != "0":
                 safe=re.sub(r"[^A-Za-z0-9_.-]","_",str(case))[:80]+"_"+hashlib.sha256(str(case).encode()).hexdigest()[:10]
                 file="{}_class{}_slice{}.png".format(safe,k,z if z is not None else 0)
                 _png(self.path/"error_maps"/file,(pp==k)&(gg!=k),(pp!=k)&(gg==k),(pp==k)&(gg==k))
