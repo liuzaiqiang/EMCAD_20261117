@@ -10,7 +10,7 @@ class SkipRefiner(Refiner):
     def mix(self,u,v):
         a=u.mean((2,3))
         b=(v-pool(v,3)).abs().mean((2,3))
-        w=self.filter(torch.stack((a,b),1)).sigmoid().unsqueeze(-1)
+        w=self.filter(torch.stack((a,b),1)).sigmoid().transpose(1,2).unsqueeze(-1)
         return (2*w-1)*u
 class DecoderRefiner(Refiner):
     def __init__(self,c):
