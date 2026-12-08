@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-1}"
+export RESEARCH_B="${RESEARCH_B:-1}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 
 
@@ -33,8 +37,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -49,7 +53,10 @@ source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
 
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 限定GPU并关闭Python标准流缓冲，便于实时观察nohup日志。
@@ -75,10 +82,12 @@ MIN_LR="${MIN_LR:-1e-6}"
 
 # 数据加载、可复现性、保存/验证频率和调试上限；0上限表示由Python处理为不限制。
 NUM_WORKERS="${NUM_WORKERS:-8}"
-SCALE_RATES=(0.75 1.0 1.25)
-SCALE_RATES_DISPLAY="${SCALE_RATES[*]}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+SCALE_RATES="${SCALE_RATES:-0.75 1.0 1.25}"
+IFS=$' \t' read -r -a SCALE_RATES_ARGS <<< "${SCALE_RATES}"
+SCALE_RATES_DISPLAY="${SCALE_RATES_ARGS[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+IFS=$' \t' read -r -a KERNEL_SIZES_ARGS <<< "${KERNEL_SIZES}"
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARGS[*]}"
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
 VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
@@ -99,6 +108,8 @@ SUPERVISION="${SUPERVISION:-paper}"
 DATA_ROOT="${DATA_ROOT:-${PROJECT_DIR}/../../../../data/isic/target}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth/ISIC}"
 PRETRAINED_DIR="${PRETRAINED_DIR:-${PROJECT_DIR}/../../../../pretrained_pth/pvt}"
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "$USE_PRETRAIN" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
 
 # case白名单验证数据集名称；不匹配时打印原因并以退出码1结束。
 case "${DATASET_NAME}" in
@@ -146,7 +157,7 @@ test -f "${DATA_ROOT}/${DATASET_NAME}/split_summary.json" || {
 }
 
 # 仅PVTv2编码器要求本地同名预训练权重文件。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+if [[ "$USE_PRETRAIN" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -167,15 +178,37 @@ RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARGS[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+CONCATENATION="${CONCATENATION:-0}"
+AMP="${AMP:-0}"
+CHECKPOINT="${CHECKPOINT:-}"
+NO_AUGMENTATION="${NO_AUGMENTATION:-0}"
+USE_MULTI_SCALE_TRAINING="${USE_MULTI_SCALE_TRAINING:-1}"
+INPUT_CHANNELS="${INPUT_CHANNELS:-3}"
+MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-0}"
+ARCH_EXTRA_ARGS=()
+for flag in USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP NO_AUGMENTATION USE_MULTI_SCALE_TRAINING; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$USE_PRETRAIN" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_pretrain)
+[[ "$NO_DW_PARALLEL" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_dw_parallel)
+[[ "$CONCATENATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--concatenation)
+[[ "$AMP" == 0 ]] || ARCH_EXTRA_ARGS+=(--amp)
+[[ -z "$CHECKPOINT" ]] || ARCH_EXTRA_ARGS+=(--checkpoint "$CHECKPOINT")
+[[ "$NO_AUGMENTATION" == 0 ]] || ARCH_EXTRA_ARGS+=(--no_augmentation)
+case "$INPUT_CHANNELS" in 1) ARCH_EXTRA_ARGS+=(--grayscale);; 3) ;; *) echo "[ERROR] INPUT_CHANNELS must be 1 or 3" >&2; exit 2;; esac
+[[ "$USE_MULTI_SCALE_TRAINING" == 1 ]] || ARCH_EXTRA_ARGS+=(--no_multi_scale)
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT NO_AUGMENTATION USE_MULTI_SCALE_TRAINING INPUT_CHANNELS MERGE_INSTANCE_MASKS
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -195,14 +228,17 @@ PARAM_NAMES=(
 
 # 整个续行块是一条命令：nohup+后台运行，RUN_ID注入进程环境，stdout/stderr追加到同一日志，stdin接/dev/null。
 # 固定传递[1,3,5]卷积核和0.75/1/1.25多尺度；调度器、阈值及其余变量显式传给train_isic.py。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler train_isic.py \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --output_dir "${OUTPUT_DIR}" \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --merge_instance_masks "${MERGE_INSTANCE_MASKS}" \
+  "${ARCH_EXTRA_ARGS[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARGS[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -217,7 +253,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
   --clip "${CLIP}" \
   --scheduler "${SCHEDULER}" \
   --min_lr "${MIN_LR}" \
-  --scale_rates "${SCALE_RATES[@]}" \
+  --scale_rates "${SCALE_RATES_ARGS[@]}" \
   --num_workers "${NUM_WORKERS}" \
   --n_gpu "${N_GPU}" \
   --seed "${SEED}" \
@@ -231,9 +267,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_isic.py \
 
 # 记录后台PID并报告日志、PID文件和输出目录；启动脚本退出码0仅表示任务已成功放入后台。
 PID=$!
-
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"

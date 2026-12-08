@@ -277,6 +277,8 @@ def restore_checkpoint_model_options(args):
         )
     with config_path.open("r", encoding="utf-8") as stream:
         config = json.load(stream)
+    from lib.research_control import restore_flags
+    restore_flags(args, config)
 
     options = {
         "encoder": "--encoder",
