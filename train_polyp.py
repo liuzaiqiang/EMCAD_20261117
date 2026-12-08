@@ -769,6 +769,8 @@ def main():
         logging.StreamHandler(sys.stdout)
     )
 
+    from lib.research_control import record_flags
+    record_flags(args)
     configuration = {
         **vars(args),
         "data_root": os.path.abspath(
