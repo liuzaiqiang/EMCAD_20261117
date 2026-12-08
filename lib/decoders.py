@@ -946,11 +946,17 @@ class EMCAD(nn.Module):
         if enabled_a or enabled_b:
             from lib.research_pair import SkipRefiner, DecoderRefiner
             import torch
-            # 不改变原有网络层初始化所消耗的 CPU 随机数序列。
-            with torch.random.fork_rng(devices=[]):
-                if enabled_a:
+            # A/B 各自使用独立且可复现的 CPU 初始化随机流。
+            # fork_rng 恢复外部 CPU 状态，关闭另一模块不改变已开启模块的初始权重。
+            # 只调用 CPU generator，避免 torch.manual_seed 同时影响 CUDA RNG。
+            seed = torch.initial_seed()
+            if enabled_a:
+                with torch.random.fork_rng(devices=[]):
+                    torch.random.default_generator.manual_seed((seed + 1031) % (2**63))
                     self.research_a = nn.ModuleList([SkipRefiner(c) for c in channels[1:]])
-                if enabled_b:
+            if enabled_b:
+                with torch.random.fork_rng(devices=[]):
+                    torch.random.default_generator.manual_seed((seed + 2053) % (2**63))
                     self.research_b = nn.ModuleList([DecoderRefiner(c) for c in channels[1:]])
 
     # x 是最深层 x4，skips 必须按 [x3,x2,x1] 从深到浅传入。
