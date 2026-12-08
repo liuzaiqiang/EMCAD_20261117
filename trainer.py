@@ -25,8 +25,6 @@ import sys
 import time
 # NumPy 用于输出索引、验证指标累加和均值计算。
 import numpy as np
-# tqdm 为 epoch/病例循环提供进度条。
-from tqdm import tqdm
 
 # torch 提供张量运算、自动求导、设备迁移和权重保存。
 import torch
@@ -67,21 +65,13 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
                               list_dir=args.list_dir, nclass=args.num_classes)
     # batch_size=1 表示每次评估一个病例；不打乱才能保持列表与日志顺序稳定。
     testloader = DataLoader(db_test, batch_size=1,
-                            shuffle=False, num_workers=min(getattr(args, "num_workers", 1), 1))
-    # 记录本轮需要处理的病例数，即 DataLoader 的迭代次数。
-    logging.info("{} test iterations per epoch".format(len(testloader)))
+                            shuffle=False, num_workers=int(os.environ.get("VAL_NUM_WORKERS", "0")))
     # 切换到eval模式，冻结 BatchNorm 运行统计并关闭 Dropout 的随机行为。
     model.eval()
     # 先用标量 0 初始化；第一次相加NumPy数组后会变成形状 [num_classes-1] 的向量。
     metric_list = 0.0
-    # enumerate 给出病例序号，tqdm 显示进度；sampled_batch 是 DataLoader 拼成的字典。
-
-    # enumerate(testloader)：testloader 是一个 PyTorch 的数据加载器，每次迭代返回一个批次的数据（通常是一个包含图像、标签和病例名的字典）。
-    # enumerate 函数为每次迭代包裹了一个从 0 开始的索引 i_batch，这样在循环体内既能获取当前批次的序号，也能获取对应的数据 sampled_batch。
-
-    # tqdm(...)：tqdm 是一个快速、可扩展的进度条工具。将 enumerate(testloader) 的迭代器传入 tqdm 后，它会在终端实时渲染出一个进度条，自动显示已处理的批次数、总批次数、耗时以及预计剩余时间等信息。
-    # 该for循环每执行一次，就处理一个测试病例；循环的总执行次数完全取决于测试集划分（如 test_vol.txt 列表）中包含的病例数量
-    for i_batch, sampled_batch in tqdm(enumerate(testloader)):
+    # 直接遍历病例，避免 nohup 日志写入动态进度条及 ANSI 控制字符。
+    for i_batch, sampled_batch in enumerate(testloader):
         # 读取原始病例最后两个空间维度；h、w 在本函数后续没有使用，是保留的调试信息。
         h, w = sampled_batch["image"].size()[2:]
         # image/label 通常为 [1,D,H,W]；case_name 从长度为 1 的字符串列表中取出。
@@ -112,11 +102,7 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
             if not file_exists:
                 writer.writeheader()
             writer.writerow({"epoch": epoch, "mean_dice": float(performance)})
-    # 提前判断并更新历史最优值，使后续日志语义准确  2026-09-11凌晨添加
-    if is_new_best_dice(performance, best_performance):
-        best_performance = performance
-    # 记录当前性能及历史最好性能，便于观察验证 Dice 的变化。
-    logging.info('Testing performance in val model: mean_dice : %f, best_dice : %f' % ( performance, best_performance))
+    # 逐轮总结由训练主循环统一输出，避免重复打印；不改变权重筛选逻辑。
     # 返回 Python/NumPy 标量，供训练主循环比较大小。
     return performance
 
@@ -142,7 +128,7 @@ def evaluate_full_validation_metrics(args, model, *, epoch, rank_dice):
     dataset = Synapse_dataset(base_dir=args.volume_path, split="test_vol",
                               list_dir=args.list_dir, nclass=args.num_classes)
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
-                        num_workers=min(getattr(args, "num_workers", 1), 1))
+                        num_workers=int(os.environ.get("VAL_NUM_WORKERS", "0")))
     case_count = len(dataset)
     if not case_count:
         raise ValueError("Synapse validation list is empty")
@@ -232,7 +218,7 @@ def trainer_synapse(args, model, snapshot_path):
     logging.basicConfig(filename=snapshot_path + "/train.log", level=logging.INFO,
                         # message 是调用 logging.info 传入的正文。
                         format='[%(asctime)s.%(msecs)03d] %(message)s',
-                        datefmt='%Y-%m-%d %H:%M:%S')
+                        datefmt='%Y-%m-%d %H:%M:%S', force=True)
     # 再挂一个 stdout handler，使同一条日志也实时显示在终端。
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     # 把全部命令行配置写入日志，这是复现实验时最基本的配置快照。
@@ -261,6 +247,7 @@ def trainer_synapse(args, model, snapshot_path):
     # DataLoader 总 batch size 按“单卡 batch size x 期望 GPU 数”计算。
     # 后面若启用 DataParallel，PyTorch 会再把该批次切分到多张卡。
     batch_size = args.batch_size * args.n_gpu
+    logging.info("SYNAPSE_VAL_NUM_WORKERS=%s", os.environ.get("VAL_NUM_WORKERS", "0"))
     # 训练集按train.txt逐行读取二维 NPZ 切片。
     db_train = Synapse_dataset(base_dir=args.root_path, list_dir=args.list_dir, split="train", nclass=args.num_classes,
                                # Compose 目前只有一个变换：随机旋转/翻转，并缩放为统一的 224x224。
@@ -310,15 +297,20 @@ def trainer_synapse(args, model, snapshot_path):
     # 这是保留的 SGD 备选方案
     # optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
     # 当前实际优化器是 AdamW；weight decay=1e-4 与论文第 4.1 节设置一致。
-    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=0.0001)
+    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=getattr(args, 'weight_decay', 0.0001))
     # TensorBoard 事件写入 snapshot_path/log，可用 total_loss 与 lr 曲线观察训练。
     writer = SummaryWriter(snapshot_path + '/log')
     # 全局迭代计数从 0 开始，每处理一个 batch 后加 1。
     iter_num = 0
-    # 外层 epoch 上限直接来自 --max_epochs。
-    max_epoch = args.max_epochs
-    # 实际最大迭代数由 epoch 数乘每 epoch 批次数决定；不会使用 args.max_iterations。
-    max_iterations = args.max_epochs * len(trainloader)
+    # 默认完整运行 MAX_EPOCHS；仅显式提供正数 MAX_ITERATIONS 时限制 optimizer step。
+    batches_per_epoch = len(trainloader)
+    if batches_per_epoch < 1:
+        raise ValueError('Synapse training loader is empty')
+    max_iterations = args.max_epochs * batches_per_epoch
+    if getattr(args, 'max_iterations_explicit', False) and args.max_iterations > 0:
+        max_iterations = min(max_iterations, args.max_iterations)
+    max_epoch = (max_iterations + batches_per_epoch - 1) // batches_per_epoch
+    logging.info('TRAIN_LIMIT requested_epochs=%d planned_epochs=%d planned_steps=%d', args.max_epochs, max_epoch, max_iterations)
     # 写入每 epoch 批次数和预计总迭代数，便于核对训练是否完整。
     logging.info("{} iterations per epoch. {} max iterations ".format(len(trainloader), max_iterations))
     # 关闭动态前 N 时沿用历史最高 Dice 保存 best.pth，持平不覆盖。
@@ -331,8 +323,8 @@ def trainer_synapse(args, model, snapshot_path):
     if args.synapse_topk_enabled == 1:
         write_topk_manifest(topk_manifest, topk_board, args.synapse_topk_size,
                             args.synapse_topk_dice_threshold)
-    # tqdm 包装 epoch 范围，ncols=70 固定终端进度条宽度。创建一个带进度条的 epoch 循环。ncols=70 限制进度条宽度。
-    iterator = tqdm(range(max_epoch), ncols=70)
+    # 后台训练只保留结构化逐轮日志，不渲染动态进度条。
+    iterator = range(max_epoch)
 
     # 外层循环遍历 epoch_num=0..max_epoch-1。
     for epoch_num in iterator:
@@ -341,6 +333,8 @@ def trainer_synapse(args, model, snapshot_path):
             model.train()
             # 内层循环逐批读取字典；i_batch 是当前 epoch 内的 batch 序号。
             for i_batch, sampled_batch in enumerate(trainloader):
+                if iter_num >= max_iterations:
+                    break
                 # DataLoader 堆叠后，image_batch 通常 [B,1,224,224]，label_batch 通常 [B,224,224]。
                 image_batch, label_batch = sampled_batch['image'], sampled_batch['label']
                 # 将图像和标签移到默认 GPU
@@ -386,9 +380,12 @@ def trainer_synapse(args, model, snapshot_path):
                 # 当前 batch 的总损失从 0 开始；首次加 Tensor 后自动变为带梯度的标量 Tensor。
                 loss = 0.0
                 # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
-                w_ce, w_dice = 0.3, 0.7
+                w_ce, w_dice = getattr(args, 'ce_weight', 0.3), getattr(args, 'dice_weight', 0.7)
                 # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
-                for s in ss:
+                first_batch = (iter_num == 0)
+                if first_batch:
+                    logging.info("FIRST_BATCH_LOSS_START")
+                for group_index, s in enumerate(ss):
                     # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
                     iout = 0.0
                     # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
@@ -402,19 +399,36 @@ def trainer_synapse(args, model, snapshot_path):
 
                     # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
                     # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
+                    if first_batch:
+                        logging.info("FIRST_BATCH_LOSS_GROUP_START group=%d outputs=%s", group_index, s)
                     loss_ce = ce_loss(iout, label_batch[:].long())
                     # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
                     loss_dice = dice_loss(iout, label_batch, softmax=True)
                     # 把该组合的加权损失累加到总损失；没有再除以组合数。
                     # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
                     loss += (w_ce * loss_ce + w_dice * loss_dice)
+                    if first_batch:
+                        logging.info("FIRST_BATCH_LOSS_GROUP_SUBMITTED group=%d", group_index)
 
                 # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_LOSS_DONE")
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
+                if first_batch:
+                    logging.info("FIRST_BATCH_BACKWARD_START")
                 loss.backward()
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_BACKWARD_DONE")
                 # AdamW 根据当前梯度、学习率和权重衰减更新一次全部可训练参数。
+                if first_batch:
+                    logging.info("FIRST_BATCH_OPTIMIZER_START")
                 optimizer.step()
+                if first_batch:
+                    synchronize(device)
+                    logging.info("FIRST_BATCH_OPTIMIZER_DONE")
                 if not train_memory_logged:
                     synchronize(torch.device("cuda"))
                     log_json(logging, "BENCHMARK_TRAIN_PEAK_GPU_MEMORY", {
@@ -452,19 +466,15 @@ def trainer_synapse(args, model, snapshot_path):
                 writer.add_scalar('info/lr', lr_, iter_num)
                 # 将包含所有监督组合之和的总损失写入 info/total_loss。
                 writer.add_scalar('info/total_loss', loss, iter_num)
-                # 每 50个全局 step 打印一次细粒度训练日志。
-                if iter_num % 50 == 0:
-                    # loss.item() 把单元素 GPU Tensor 同步取回为 Python 数值用于格式化。
-                    logging.info('iteration %d, epoch %d : loss : %f, lr: %f' % (
-                        iter_num, epoch_num, loss.item(), lr_))
+                # 逐 batch 的 loss/lr 仍写入 TensorBoard，文本日志只保留逐轮摘要。
 
-            # 一个 epoch 结束后记录最后一个 batch 的 loss；它不是该 epoch 所有 batch 的平均值。
-            # 它在一个 epoch 的所有训练批次都完成后才执行。
-            # 记录对象：代码直接使用了 loss.item() 和 lr_，而没有对整个 epoch 的损失进行累加或求平均。因此，它记录的是当前 epoch 中最后一个批次的损失值和学习率，而非该 epoch 的平均损失。
-            # 这段代码则确保无论 epoch 内包含多少个批次，每个 epoch 结束时都会有一行固定的记录，方便按 epoch 维度快速追踪训练状态。
-
-            logging.info('iteration %d, epoch %d : loss : %f, lr: %f' %
-                         (iter_num, epoch_num, loss.item(), lr_))
+            # 清除末批的梯度及临时张量，保留标量 loss 供后续日志使用。
+            loss = loss.detach()
+            optimizer.zero_grad(set_to_none=True)
+            del sampled_batch, image_batch, label_batch, P, iout, loss_ce, loss_dice
+            # 保留末批 loss，待本轮 Dice 完成后统一输出；它不是 epoch 平均 loss。
+            if iter_num >= max_iterations and max_iterations % batches_per_epoch:
+                logging.info("Explicit iteration limit reached in partial epoch %d; evaluating final state.", epoch_num + 1)
 
         # 在完整体数据上计算宏平均 Dice；函数内部会执行 model.eval()。
         with run_phase("validate_dice", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
@@ -478,6 +488,15 @@ def trainer_synapse(args, model, snapshot_path):
                 evaluation_timing_csv, epoch_num + 1, "dice_only", basic_elapsed,
                 basic_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
             )
+        # 此处轻量评估已经完成：即使后续完整指标计算耗时，也先记录本轮 Dice。
+        # Dice 使用百分数便于直接与论文指标比较；历史最优仅用于显示，不提前修改筛选状态。
+        logging.info(
+            "SYNAPSE_EPOCH epoch=%d/%d last_batch_loss=%.6f lr=%.8g "
+            "mean_dice=%.4f%% best_dice=%.4f%% new_best=%s dice_eval_seconds=%.2f",
+            epoch_num + 1, max_epoch, loss.item(), lr_, float(performance) * 100.0,
+            float(max(best_performance, performance)) * 100.0,
+            is_new_best_dice(performance, best_performance), basic_elapsed,
+        )
         metrics = None
         # Preserve the original best-only selection; complete evaluation supplies the filename.
         if args.synapse_topk_enabled == 0:
