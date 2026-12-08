@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 # 定位脚本所在项目根并切换过去，使相对PID文件以及后续路径具有固定基准。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,8 +28,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -35,7 +39,10 @@ CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # 默认暴露0号GPU；关闭Python输出缓冲，让nohup日志及时写出。
@@ -87,8 +94,19 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将测试专属数据路径、推理批量和运行标识写入日志；模型配置由配置文件统一记录。
+SEED="${SEED:-2222}"
+SAVE_NII="${SAVE_NII:-1}"
+SAVE_NPZ="${SAVE_NPZ:-1}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_NII SAVE_NPZ; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_NII" == 0 ]] || EXTRA_TEST_ARGS+=(--save_nii)
+[[ "$SAVE_NPZ" == 0 ]] || EXTRA_TEST_ARGS+=(--save_npz)
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  SEED SAVE_NII SAVE_NPZ
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -109,8 +127,11 @@ echo "[INFO] RUN_ID=${RUN_ID}"
 # 整个续行块是一条后台命令；nohup抵抗终端断开，env把RUN_ID写入子进程环境供停止脚本核验。
 # 模型结构和输入尺寸均由 test_acdc.py 从 CONFIG_FILE 自动恢复，启动器不再重复填写。
 # --save_nii和--save_npz分别请求保存医学影像格式预测与数组结果；输出追加日志、错误合并、输入断开并转入后台。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_acdc.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --root_path "${ROOT_PATH}" \
   --list_dir "${LIST_DIR}" \
   --output_dir "${TEST_SAVE_DIR}" \
@@ -120,15 +141,11 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --z_spacing "${Z_SPACING}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_nii \
-  --save_npz \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $!取得刚启动的后台测试进程PID；先报告，再写入与RUN_ID同名的PID文件。
 PID=$!
-echo "[INFO] PID=${PID}"
-echo "${PID}" > "${PID_FILE}"
-# 输出停止任务、查看日志和定位指标所需的文件路径。
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"

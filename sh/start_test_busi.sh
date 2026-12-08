@@ -4,6 +4,10 @@ set -euo pipefail
 
 # 1 records the first actual forward pass in each phase; 0 disables layer tracing.
 export MODEL_TRACE="${MODEL_TRACE:-0}"
+# 研究模块独立开关；测试 auto 从训练 config.json 恢复；也可显式设置 0/1。
+export RESEARCH_A="${RESEARCH_A:-auto}"
+export RESEARCH_B="${RESEARCH_B:-auto}"
+export CONDA_BASE CONDA_ENV_PREFIX
 
 # 取得当前脚本所在的项目根目录并切换过去，使数据、日志和辅助脚本的相对路径不受调用位置影响。
 #PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,8 +30,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -37,7 +41,10 @@ CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_PREFIX}"
 export PYTHONNOUSERSITE=1
-PYTHON_BIN="${PYTHON_BIN:-python}"
+PYTHON_BIN="${PYTHON_BIN:-${CONDA_ENV_PREFIX}/bin/python}"
+PYTHON_BIN="$(command -v "${PYTHON_BIN}")" || { echo "[ERROR] Python interpreter not found" >&2; exit 1; }
+[[ -x "${PYTHON_BIN}" ]] || { echo "[ERROR] Python is not executable: ${PYTHON_BIN}" >&2; exit 1; }
+export PYTHONFAULTHANDLER="${PYTHONFAULTHANDLER:-1}"
 
 
 # CUDA_DEVICE 默认选择0号GPU；无缓冲输出使 nohup 日志尽快落盘，方便实时观察评估进度。
@@ -137,8 +144,21 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
+SEED="${SEED:-2222}"
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+NO_SAVE_PREDICTIONS="${NO_SAVE_PREDICTIONS:-0}"
+THRESHOLD="${THRESHOLD:-}"
+EXTRA_TEST_ARGS=()
+for flag in SAVE_PROBABILITIES NO_SAVE_PREDICTIONS; do
+  [[ "${!flag}" =~ ^[01]$ ]] || { echo "[ERROR] $flag must be 0 or 1" >&2; exit 2; }
+done
+[[ "$SAVE_PROBABILITIES" == 0 ]] || EXTRA_TEST_ARGS+=(--save_probabilities)
+[[ "$NO_SAVE_PREDICTIONS" == 0 ]] || EXTRA_TEST_ARGS+=(--no_save_predictions)
+if [[ -n "${THRESHOLD:-}" ]]; then EXTRA_TEST_ARGS+=(--threshold "$THRESHOLD"); fi
+
 PARAM_NAMES=(
-  MODEL_TRACE
+  SEED SAVE_PROBABILITIES NO_SAVE_PREDICTIONS THRESHOLD
+  MODEL_TRACE RESEARCH_A RESEARCH_B
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR
@@ -160,8 +180,11 @@ REMOVED_LOG_LINES
 # 整个反斜杠续行块是一条后台评估命令：nohup 允许终端断开后继续运行，env 注入 RUN_ID 供停止时核验身份。
 # test_busi.py 从 checkpoint/config.json 恢复模型；其余参数控制数据划分、输出位置、加载并行度和可复现性。
 # --save_probabilities 要求同时保存像素概率；stdout 追加日志，stderr 合并，stdin 断开，末尾 & 放入后台。
-nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
+EXIT_CODE_FILE="${PID_FILE%.pid}.exit_code"
+nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_FILE}" "${EXIT_CODE_FILE}" "${PYTHON_BIN}" -u -X faulthandler test_busi.py \
   --checkpoint "${CKPT}" \
+  --seed "${SEED}" \
+  "${EXTRA_TEST_ARGS[@]}" \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
   --split "${SPLIT}" \
@@ -172,18 +195,12 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $! 是当前 shell 最近启动的后台任务PID，必须在启动命令后立即读取。
 PID=$!
-
-# PID 文件建立 RUN_ID 到操作系统进程号的映射，供 stop_test_busi.sh 精确定位并二次核验目标进程。
-echo "${PID}" > "${PID_FILE}"
-
-# 向终端报告监控、停止和查找结果所需的位置；预测掩膜与概率图分别进入对应子目录。
-echo "[INFO] PID=${PID}"
-echo "[INFO] PID_FILE=${PID_FILE}"
+source "${PROJECT_DIR}/sh/launch_health.sh"
+emcad_confirm_launch "${PID}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}/predictions"

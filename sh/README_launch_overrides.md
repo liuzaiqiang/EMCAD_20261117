@@ -1,0 +1,23 @@
+# EMCAD 启动时参数覆盖
+
+无需修改 Shell 文件：
+
+```bash
+CONDA_BASE=/home/lzq/lzqEnvs/miniconda3 \
+CONDA_ENV_PREFIX=/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad \
+CUDA_DEVICE=0 IMG_SIZE=224 BATCH_SIZE=8 MAX_EPOCHS=300 BASE_LR=1e-4 \
+KERNEL_SIZES="1 3 5" WEIGHT_DECAY=1e-4 RESEARCH_A=1 RESEARCH_B=1 \
+bash sh/run_seed_queue.sh synapse 2222 3407 5678
+```
+
+- 不设置或留空时使用所在分支原默认值；0 是有效的数值/开关，不等于未设置。
+- 多值 KERNEL_SIZES 和 SCALE_RATES 使用空格分隔的字符串；队列内每次独立解析，不覆盖原字符串。
+- 通用：CONDA_BASE、CONDA_ENV_PREFIX、PYTHON_BIN、CUDA_DEVICE、N_GPU、NUM_WORKERS、SEED（队列由位置参数指定）、DETERMINISTIC、RUN_PURPOSE、MODEL_TRACE、RESEARCH_A/B；训练输入、batch、MAX_EPOCHS、BASE_LR、WEIGHT_DECAY、ENCODER、EXPANSION_FACTOR、KERNEL_SIZES、LGAG_KS、ACTIVATION_MSCB、SUPERVISION、USE_PRETRAIN、NO_DW_PARALLEL、CONCATENATION、数据及权重路径均由对应脚本传递。
+- Synapse：SYNAPSE_TOPK_ENABLED、SYNAPSE_TOPK_SIZE、SYNAPSE_TOPK_DICE_THRESHOLD、SAVE_LAST、CE_WEIGHT、DICE_WEIGHT。MAX_ITERATIONS 未设置/0 时按 MAX_EPOCHS 完整训练；显式正整数限制 optimizer step，末次部分 epoch 仍评估并执行权重保存规则。
+- ACDC：CE_WEIGHT、DICE_WEIGHT、AMP、CHECKPOINT、VALIDATE_EVERY、INFERENCE_BATCH_SIZE、MAX_TRAIN_BATCHES、MAX_VALID_VOLUMES、DEVICE。
+- 二分类训练：VAL_BATCH_SIZE、WEIGHT_DECAY、CLIP、SCHEDULER、MIN_LR、THRESHOLD、AMP、CHECKPOINT、NO_AUGMENTATION、VALIDATE_EVERY、MAX_TRAIN_BATCHES、MAX_VALID_CASES、DEVICE；支持多尺度的入口可指定 SCALE_RATES 与 USE_MULTI_SCALE_TRAINING。BUSI 保持固定尺度及 RGB 输入协议，不允许改变其强制关闭多尺度的行为。
+- 测试：默认恢复 checkpoint 的架构与输入配置，研究开关 auto 恢复训练值，避免与权重不匹配。Synapse SEED 未指定时恢复训练配置，显式指定时优先采用；SAVE_PNG、SAVE_VOLUMES 可覆盖。ACDC SAVE_NII/SAVE_NPZ；二分类 SAVE_PROBABILITIES/NO_SAVE_PREDICTIONS；其余测试可配置项见各启动器。
+- 不要把项目定位、数据集固定类别约定、自动生成的运行标识、研究模块内部公式或架构常量视为普通训练超参数；本次未改变这些设计。
+- 启动日志 PARAM_NAMES 与训练 config.json 记录实际传参。注意 MAX_ITERATIONS 在旧实现中仅是名义参数，当前显式提供正整数才启用实际停止条件。
+
+- 安装环境支持 CONDA_BASE、CONDA_ENV_PREFIX、ENV_NAME；依赖版本保留已固定的兼容组合。BUSI 测试阈值默认继承训练配置，显式 THRESHOLD 可覆盖；正式对比实验应固定阈值。
