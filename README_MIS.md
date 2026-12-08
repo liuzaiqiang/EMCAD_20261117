@@ -9,7 +9,7 @@ A：稀少响应提取（LGAG 前处理跳连）；B：漏检证据补偿（MSCB
 ## 文献归因
 A：Context Encoding (CVPR 2018) https://openaccess.thecvf.com/content_cvpr_2018/html/Zhang_Context_Encoding_for_CVPR_2018_paper.html
 
-B：PraNet (MICCAI 2020) https://link.springer.com/book/10.1007/978-3-030-59725-2?page=2
+B：PraNet (MICCAI 2020) https://doi.org/10.1007/978-3-030-59725-2_26
 
 属于文献启发的重新设计，非官方复现；未证明20%差异或投稿创新性，不能承诺每个模块涨点。
 
