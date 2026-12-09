@@ -46,8 +46,8 @@ def validate(args):
 
 
 def tag(args):
-    return {(0, 0): "baseline", (1, 0): FIRST, (0, 1): SECOND,
-            (1, 1): FIRST + "_" + SECOND}[(getattr(args, FIRST), getattr(args, SECOND))]
+    return {(0, 0): "baseline", (1, 0): "module_a_" + FIRST, (0, 1): "module_b_" + SECOND,
+            (1, 1): "module_ab_" + FIRST + "_" + SECOND}[(getattr(args, FIRST), getattr(args, SECOND))]
 
 
 def finalize_train(args):

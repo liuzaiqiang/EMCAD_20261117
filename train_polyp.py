@@ -430,7 +430,6 @@ def parse_args():
     add_optimizer_options(parser)
     add_research_args(parser)
     args = parser.parse_args()
-    finalize_train(args)
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:
@@ -597,6 +596,7 @@ def resized_batch(images, masks, image_size, rate):
 def main():
     # 解析参数；ISIC/BUSI包装器可替换该函数。
     args = parse_args()
+    finalize_train(args)
 
     # 验证间隔必须是正整数。
     if args.validate_every < 1:
