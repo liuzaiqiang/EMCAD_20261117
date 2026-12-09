@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# 统一开关 module1=jbtjjz，module2=fxlkhf；旧名称兼容：jbtjjz=局部统计校准；fxlkhf=方向轮廓恢复。默认两者关闭。
+# 统一开关 module1=jbtjjz，module2=fxlkhf；模块含义：jbtjjz=局部统计校准；fxlkhf=方向轮廓恢复。默认两者关闭。
 research_prepare_train() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${jbtjjz:-}" && "${module1}" != "${jbtjjz}" ]]; then echo "[ERROR] module1 conflicts with jbtjjz" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${fxlkhf:-}" && "${module2}" != "${fxlkhf}" ]]; then echo "[ERROR] module2 conflicts with fxlkhf" >&2; exit 2; fi
-  module1="${module1:-${jbtjjz:-0}}"
-  module2="${module2:-${fxlkhf:-0}}"
+  module1="${module1:-0}"
+  module2="${module2:-0}"
   jbtjjz_stages="${jbtjjz_stages:-1,2,3}"
   jbtjjz_gain="${jbtjjz_gain:-0.1}"
   jbtjjz_window="${jbtjjz_window:-3}"
@@ -32,11 +29,8 @@ research_prepare_train() {
   RESEARCH_OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
 }
 research_prepare_test() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${jbtjjz:-}" && "${module1}" != "${jbtjjz}" ]]; then echo "[ERROR] module1 conflicts with jbtjjz" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${fxlkhf:-}" && "${module2}" != "${fxlkhf}" ]]; then echo "[ERROR] module2 conflicts with fxlkhf" >&2; exit 2; fi
-  module1="${module1:-${jbtjjz:-}}"
-  module2="${module2:-${fxlkhf:-}}"
+  module1="${module1:-}"
+  module2="${module2:-}"
   RESEARCH_NAMES=(module1 module2 jbtjjz_stages jbtjjz_gain jbtjjz_window jbtjjz_eps fxlkhf_stages fxlkhf_gain fxlkhf_window fxlkhf_eps)
   RESEARCH_ARGS=()
   RESEARCH_TAG=checkpoint_auto
