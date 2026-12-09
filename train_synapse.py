@@ -34,6 +34,7 @@ from lib.pretrained_paths import DEFAULT_PVT_DIR
 from lib.experiment_paths import make_experiment_dir
 # trainer_synapse 承担 DataLoader、损失、反向传播、验证和 checkpoint 保存。
 from trainer import trainer_synapse
+from lib.training_options import add_optimizer_options
 from utils.synapse_candidate_selection import validate_topk_config
 
 # 创建参数解析器；下方所有 add_argument 都把一个可配置项注册到该解析器。
@@ -122,6 +123,7 @@ parser.add_argument('--z_spacing', type=float, default=1)
 parser.add_argument('--val_num_workers', type=int, default=None)
 parser.add_argument('--dice_smooth', type=float, default=1e-5)
 parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=1)
+add_optimizer_options(parser, add_scheduler=True)
 args = parser.parse_args()
 if args.dice_smooth <= 0:
     raise ValueError('dice_smooth must be positive')

@@ -49,6 +49,7 @@ from torch.cuda.amp import GradScaler, autocast
 
 # Synapse_dataset 读取二维训练 NPZ/三维 H5；RandomGenerator 做同步增强和缩放。
 from utils.dataset_synapse import Synapse_dataset, RandomGenerator
+from lib.training_options import build_optimizer, build_scheduler
 # powerset生成监督组合；DiceLoss 计算多类软Dice；两个volume函数负责整体验证。
 from utils.utils import powerset, one_hot_encoder, DiceLoss, val_single_volume
 from lib.model_complexity import log_model_complexity
@@ -310,7 +311,8 @@ def trainer_synapse(args, model, snapshot_path):
     # 这是保留的 SGD 备选方案
     # optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
     # 当前实际优化器是 AdamW；weight decay=1e-4 与论文第 4.1 节设置一致。
-    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=getattr(args, 'weight_decay', 0.0001), betas=(getattr(args, 'adam_beta1', 0.9), getattr(args, 'adam_beta2', 0.999)), eps=getattr(args, 'adam_eps', 1e-8))
+    optimizer = build_optimizer(args, model.parameters())
+    scheduler = build_scheduler(args, optimizer)
     # TensorBoard 事件写入 snapshot_path/log，可用 total_loss 与 lr 曲线观察训练。
     writer = SummaryWriter(snapshot_path + '/log')
     # 全局迭代计数从 0 开始，每处理一个 batch 后加 1。
@@ -440,7 +442,7 @@ def trainer_synapse(args, model, snapshot_path):
                 # lr_ = base_lr * (1.0 - iter_num / max_iterations) ** 0.9 # we did not use this
 
                 # 当前学习率始终等于 base_lr，即 constant learning rate。
-                lr_ = base_lr
+                lr_ = base_lr if scheduler is None else optimizer.param_groups[0]['lr']
                 # 遍历优化器参数组；当前通常只有一个组。
                 for param_group in optimizer.param_groups:
                     # 把组学习率写回常数；因创建 AdamW 时已是 base_lr，这里主要用于明确策略。
@@ -465,6 +467,9 @@ def trainer_synapse(args, model, snapshot_path):
 
             logging.info('iteration %d, epoch %d : loss : %f, lr: %f' %
                          (iter_num, epoch_num, loss.item(), lr_))
+
+        if scheduler is not None:
+            scheduler.step()
 
         # 在完整体数据上计算宏平均 Dice；函数内部会执行 model.eval()。
         with run_phase("validate_dice", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):

@@ -48,6 +48,7 @@ from torch.utils.data import DataLoader
 from torchvision import transforms
 # tqdm 展示训练和验证进度。
 from tqdm import tqdm
+from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
 
 # acdc_utils 汇总 ACDC 专用模型构建、损失、推理、指标、种子与 checkpoint 兼容逻辑。
 from utils.acdc_utils import (
@@ -169,6 +170,7 @@ def parse_args():
     parser.add_argument('--val_num_workers', type=int, default=0)
     parser.add_argument('--dice_smooth', type=float, default=1e-5)
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
+    add_optimizer_options(parser, add_scheduler=True)
     args = parser.parse_args()
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
@@ -429,11 +431,8 @@ def main():
     # DiceLoss 内部 softmax，并对背景/RV/MYO/LV 四类求平均。
     dice_loss = DiceLoss(ACDC_NUM_CLASSES, smooth=args.dice_smooth)
     # AdamW 更新全部可训练参数。
-    optimizer = optim.AdamW(
-        # 参数迭代器。
-        model.parameters(), lr=args.base_lr, weight_decay=args.weight_decay, betas=(args.adam_beta1, args.adam_beta2), eps=args.adam_eps
-        # 优化器构造结束；当前没有学习率 scheduler，学习率保持常数。
-    )
+    optimizer = build_optimizer(args, model.parameters())
+    scheduler = build_scheduler(args, optimizer)
     # 仅 args.amp 且 CUDA 时启用梯度缩放；否则 scaler 透明地按普通精度执行。
     scaler = GradScaler(enabled=args.amp and device.type == "cuda")
     # TensorBoard 日志保存到本次实验的 tensorboard 子目录。
@@ -511,7 +510,7 @@ def main():
                 # 记录逐步训练损失。
                 writer.add_scalar("train/loss", loss.item(), global_step)
                 # 记录常数基础学习率；代码没有 scheduler。
-                writer.add_scalar("train/lr", args.base_lr, global_step)
+                writer.add_scalar("train/lr", optimizer.param_groups[0]["lr"], global_step)
                 # 在 tqdm 尾部显示当前 batch loss，保留 4 位小数。
                 progress.set_postfix(loss="{:.4f}".format(loss.item()))
 
@@ -528,6 +527,9 @@ def main():
         # 每轮 last.pth 保存已停用，保留原调用便于审核。
         # 每轮覆盖 last.pth，始终代表最新完成 epoch 的裸模型参数。
         # save_state_dict(model, os.path.join(snapshot_path, "last.pth"))
+
+        if scheduler is not None:
+            scheduler.step()
 
         # 达到验证间隔或最后一轮时执行完整病例验证。
         if (epoch + 1) % args.validate_every == 0 or epoch + 1 == args.max_epochs:

@@ -22,4 +22,7 @@ nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 > /dev/null 2>&1 < /dev/n
 - 队列：CONTINUE_ON_ERROR, RUN_PURPOSE；单次启动使用 SEED。
 - 测试参数：CUDA_DEVICE, CKPT, MODEL_TRACE, SEED, DETERMINISTIC, NUM_WORKERS；Synapse 另有 TRAIN_CONFIG, VOLUME_PATH, LIST_DIR, SAVE_PNG, SAVE_VOLUMES, Z_SPACING；ACDC 另有 ROOT_PATH, LIST_DIR, INFERENCE_BATCH_SIZE, MAX_CASES, Z_SPACING, DEVICE, SAVE_NII, SAVE_NPZ；二分类另有 DATASET_NAME, SPLIT, DATA_ROOT, INFERENCE_BATCH_SIZE, THRESHOLD, MAX_CASES, DEVICE, SAVE_PROBABILITIES, SAVE_PREDICTIONS。
 
-测试按 checkpoint 的 config.json 恢复模型结构；不要对已有权重任意更改结构。固定数据划分、既有 AdamW 算法和 Synapse/ACDC 恒定学习率策略不是本次新增算法的范围。不修改网络实现和前向传播。
+测试按 checkpoint 的 config.json 恢复模型结构；不要对已有权重任意更改结构。固定数据划分和网络前向实现不变。所有训练入口默认保持 AdamW 和既有学习率设置；显式 OPTIMIZER=adam/sgd 或 SCHEDULER=cosine 才选择其他优化策略。
+
+- OPTIMIZER=adamw（默认）/adam/sgd；MOMENTUM=0.9、NESTEROV=0 仅用于 SGD；ADAM_AMSGRAD=0 仅用于 Adam/AdamW。ADAM_BETA1、ADAM_BETA2、ADAM_EPS 同样仅用于 Adam/AdamW。
+- SCHEDULER=constant（默认）/cosine；MIN_LR=1e-6，COSINE_T_MAX 默认 MAX_EPOCHS；cosine 以 epoch 为单位更新。

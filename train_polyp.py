@@ -33,6 +33,7 @@ from tensorboardX import SummaryWriter
 from torch.cuda.amp import GradScaler, autocast
 # tqdm 显示 epoch/batch 进度。
 from tqdm import tqdm
+from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
 
 # 默认使用通用二分类图像/掩膜严格配对加载器；ISIC/BUSI 包装器会替换它。
 from utils.dataloader_polyp import get_loader
@@ -425,6 +426,7 @@ def parse_args():
     parser.add_argument('--val_num_workers', type=int, default=None)
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
+    add_optimizer_options(parser)
     args = parser.parse_args()
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
@@ -895,24 +897,8 @@ def main():
         output_path=os.path.join(run_dir, "model_complexity.txt"),
     )
 
-    optimizer = torch.optim.AdamW(
-        model.parameters(),
-        lr=args.base_lr,
-        weight_decay=args.weight_decay,
-        betas=(args.adam_beta1, args.adam_beta2), eps=args.adam_eps,
-    )
-
-    scheduler = None
-
-    if args.scheduler == "cosine":
-        t_max = args.max_epochs if args.cosine_t_max is None else args.cosine_t_max
-        if t_max <= 0:
-            raise ValueError("--cosine_t_max must be positive")
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer,
-            T_max=t_max,
-            eta_min=args.min_lr,
-        )
+    optimizer = build_optimizer(args, model.parameters())
+    scheduler = build_scheduler(args, optimizer)
 
     scaler = GradScaler(
         enabled=args.amp and device.type == "cuda"
