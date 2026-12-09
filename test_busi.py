@@ -342,43 +342,11 @@ def _parse_args():
             "threshold"
         )
 
-    # 用户显式阈值与保存值冲突时拒绝静默覆盖。
-    if (
-            # 检查选项是否提供。
-            _option_was_given(
-                # 阈值选项。
-                "--threshold"
-            )
-            # 且浮点差异大于数值容差。
-            and abs(
-        # 当前阈值。
-        float(args.threshold)
-        # 减保存阈值。
-        - float(saved_threshold)
-    )
-            # 绝对容差。
-            > 1e-12
-    ):
-        # 报告冲突。
-        raise RuntimeError(
-            # 错误正文第一段。
-            "--threshold conflicts with "
-            # 第二段。
-            "checkpoint config: requested={} "
-            # 格式化值。
-            "saved={}".format(
-                # 请求值。
-                args.threshold,
-                # 保存值。
-                saved_threshold,
-            )
-        )
-
-    # 最终使用训练时记录的阈值。
-    args.threshold = float(
-        # 保存值转float。
-        saved_threshold
-    )
+    # 默认恢复训练阈值；显式覆盖用于阈值消融，模型结构仍从 checkpoint 恢复。
+    if not _option_was_given("--threshold"):
+        args.threshold = float(saved_threshold)
+    else:
+        print("[INFO] BUSI threshold override: saved={} requested={}".format(saved_threshold, args.threshold))
 
     # 当前准备数据 BUSI 根。
     dataset_root = resolve_busi_dataset_root(args.data_root)

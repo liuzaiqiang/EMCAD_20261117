@@ -111,7 +111,20 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 parser.add_argument('--weight_decay', type=float, default=0.0001)
 parser.add_argument('--ce_weight', type=float, default=0.3)
 parser.add_argument('--dice_weight', type=float, default=0.7)
+parser.add_argument('--adam_beta1', type=float, default=0.9)
+parser.add_argument('--adam_beta2', type=float, default=0.999)
+parser.add_argument('--adam_eps', type=float, default=1e-8)
+parser.add_argument('--use_augmentation', type=int, default=1, choices=[0, 1])
+parser.add_argument('--rot_flip_prob', type=float, default=0.5)
+parser.add_argument('--rotate_prob', type=float, default=0.25)
+parser.add_argument('--rotation_limit', type=int, default=20)
+parser.add_argument('--z_spacing', type=float, default=1)
+parser.add_argument('--val_num_workers', type=int, default=None)
 args = parser.parse_args()
+if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
+    raise ValueError("Augmentation probabilities must be nonnegative and sum to at most 1")
+if args.rotation_limit < 1:
+    raise ValueError("rotation_limit must be positive")
 
 # 只有直接运行 python train_synapse.py 时才进入；被其他模块 import 时不会自动训练。
 if __name__ == "__main__":
@@ -152,7 +165,7 @@ if __name__ == "__main__":
             # 背景加 8 个器官的总类别数。
             'num_classes': args.num_classes,
             # 体数据 z 方向间距；这里固定 1，主要影响带物理距离的指标/保存元数据。
-            'z_spacing': 1,
+            'z_spacing': args.z_spacing,
             # 结束 Synapse 配置字典。
         },
         # 结束整个数据集配置映射。

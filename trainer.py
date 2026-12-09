@@ -67,7 +67,7 @@ def inference(args, model, best_performance, validation_csv=None, epoch=None):
                               list_dir=args.list_dir, nclass=args.num_classes)
     # batch_size=1 表示每次评估一个病例；不打乱才能保持列表与日志顺序稳定。
     testloader = DataLoader(db_test, batch_size=1,
-                            shuffle=False, num_workers=min(getattr(args, "num_workers", 1), 1))
+                            shuffle=False, num_workers=(getattr(args, "val_num_workers", None) if getattr(args, "val_num_workers", None) is not None else min(getattr(args, "num_workers", 1), 1)))
     # 记录本轮需要处理的病例数，即 DataLoader 的迭代次数。
     logging.info("{} test iterations per epoch".format(len(testloader)))
     # 切换到eval模式，冻结 BatchNorm 运行统计并关闭 Dropout 的随机行为。
@@ -142,7 +142,7 @@ def evaluate_full_validation_metrics(args, model, *, epoch, rank_dice):
     dataset = Synapse_dataset(base_dir=args.volume_path, split="test_vol",
                               list_dir=args.list_dir, nclass=args.num_classes)
     loader = DataLoader(dataset, batch_size=1, shuffle=False,
-                        num_workers=min(getattr(args, "num_workers", 1), 1))
+                        num_workers=(getattr(args, "val_num_workers", None) if getattr(args, "val_num_workers", None) is not None else min(getattr(args, "num_workers", 1), 1)))
     case_count = len(dataset)
     if not case_count:
         raise ValueError("Synapse validation list is empty")
@@ -266,7 +266,7 @@ def trainer_synapse(args, model, snapshot_path):
                                # Compose 目前只有一个变换：随机旋转/翻转，并缩放为统一的 224x224。
                                transform=transforms.Compose(
                                    # 变换输出 image=[1,H,W] float32、label=[H,W] int64。
-                                   [RandomGenerator(output_size=[args.img_size, args.img_size])]))
+                                   [RandomGenerator(output_size=[args.img_size, args.img_size], use_augmentation=bool(getattr(args, 'use_augmentation', 1)), rot_flip_prob=getattr(args, 'rot_flip_prob', 0.5), rotate_prob=getattr(args, 'rotate_prob', 0.25), rotation_limit=getattr(args, 'rotation_limit', 20))]))
 
     # 打印训练切片总数；这是切片数，不是患者/体数据数。
     print("The length of train set is: {}".format(len(db_train)))
@@ -310,7 +310,7 @@ def trainer_synapse(args, model, snapshot_path):
     # 这是保留的 SGD 备选方案
     # optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)
     # 当前实际优化器是 AdamW；weight decay=1e-4 与论文第 4.1 节设置一致。
-    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=getattr(args, 'weight_decay', 0.0001))
+    optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=getattr(args, 'weight_decay', 0.0001), betas=(getattr(args, 'adam_beta1', 0.9), getattr(args, 'adam_beta2', 0.999)), eps=getattr(args, 'adam_eps', 1e-8))
     # TensorBoard 事件写入 snapshot_path/log，可用 total_loss 与 lr 曲线观察训练。
     writer = SummaryWriter(snapshot_path + '/log')
     # 全局迭代计数从 0 开始，每处理一个 batch 后加 1。

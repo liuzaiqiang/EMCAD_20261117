@@ -34,9 +34,9 @@ def random_rot_flip(image, label):
 
 
 # 同步执行 [-20,20) 度的小角度旋转。
-def random_rotate(image, label):
+def random_rotate(image, label, rotation_limit=20):
     # 采样整数旋转角度。
-    angle = np.random.randint(-20, 20)
+    angle = np.random.randint(-rotation_limit, rotation_limit)
     # 连续 CT 图像使用三次插值，reshape=False 保持输出尺寸。
     image = ndimage.rotate(image, angle, order=3, reshape=False)
     # 离散标签使用最近邻插值，防止生成不存在的类别编号。
@@ -48,7 +48,11 @@ def random_rotate(image, label):
 # ACDC 二维训练切片的随机增强、缩放和张量化变换。
 class RandomGenerator:
     # output_size 通常为 [args.img_size, args.img_size]。
-    def __init__(self, output_size):
+    def __init__(self, output_size, use_augmentation=True, rot_flip_prob=0.5, rotate_prob=0.25, rotation_limit=20):
+        self.use_augmentation = use_augmentation
+        self.rot_flip_prob = rot_flip_prob
+        self.rotate_prob = rotate_prob
+        self.rotation_limit = rotation_limit
         # 保存网络期望的高和宽。
         self.output_size = output_size
 
@@ -57,15 +61,15 @@ class RandomGenerator:
         # 同时取出 CT 切片和对应分割标签。
         image, label = sample["image"], sample["label"]
         # 只采样一次 choice，使三个分支概率明确为 0.5、0.25、0.25。
-        choice = random.random()
+        choice = random.random() if self.use_augmentation else 0.0
         # choice>0.5：执行旋转90度倍数加翻转，概率 50%。
-        if choice > 0.5:
+        if self.use_augmentation and choice > 1.0 - self.rot_flip_prob:
             # 图像和标签同步增强。
             image, label = random_rot_flip(image, label)
         # 0.25<choice<=0.5：执行小角度旋转，概率 25%。
-        elif choice > 0.25:
+        elif self.use_augmentation and choice > 1.0 - self.rot_flip_prob - self.rotate_prob:
             # 图像三次插值、标签最近邻插值。
-            image, label = random_rotate(image, label)
+            image, label = random_rotate(image, label, self.rotation_limit)
 
         # 读取当前二维切片高、宽。
         x, y = image.shape

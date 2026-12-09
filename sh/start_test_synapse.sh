@@ -106,7 +106,13 @@ EXTRA_ARGS+=(--deterministic "${DETERMINISTIC}")
 SEED="${SEED:-}"
 if [[ -n "${SEED}" ]]; then EXTRA_ARGS+=(--seed "${SEED}"); fi
 
+NUM_WORKERS="${NUM_WORKERS:-0}"
+EXTRA_ARGS+=(--num_workers "${NUM_WORKERS}")
+Z_SPACING="${Z_SPACING:-1}"
+EXTRA_ARGS+=(--z_spacing "${Z_SPACING}")
+
 PARAM_NAMES=(
+  NUM_WORKERS Z_SPACING
   SAVE_VOLUMES DETERMINISTIC SEED
 
   MODEL_TRACE

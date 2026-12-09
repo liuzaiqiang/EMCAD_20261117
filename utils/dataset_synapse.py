@@ -40,9 +40,9 @@ def random_rot_flip(image, label):
 
 
 # 同步执行 [-20, 20) 度的随机小角度旋转。
-def random_rotate(image, label):
+def random_rotate(image, label, rotation_limit=20):
     # 以整数角度采样，最小 -20 度、最大 19 度。
-    angle = np.random.randint(-20, 20)
+    angle = np.random.randint(-rotation_limit, rotation_limit)
     # order=0 使用最近邻插值，reshape=False 保持原尺寸；这是原代码对 CT 图像的选择。
     image = ndimage.rotate(image, angle, order=0, reshape=False)
     # 标签必须同步旋转；最近邻插值保证不会凭空产生新的类别编号。
@@ -54,7 +54,11 @@ def random_rotate(image, label):
 # 训练样本变换器：随机增强、缩放到网络输入尺寸并转换成张量。
 class RandomGenerator(object):
     # output_size 通常由 train_synapse.py 的 args.img_size 构造为 [H, W]。
-    def __init__(self, output_size):
+    def __init__(self, output_size, use_augmentation=True, rot_flip_prob=0.5, rotate_prob=0.25, rotation_limit=20):
+        self.use_augmentation = use_augmentation
+        self.rot_flip_prob = rot_flip_prob
+        self.rotate_prob = rotate_prob
+        self.rotation_limit = rotation_limit
         # 保存目标空间尺寸，后续每个样本都统一到该尺寸。
         self.output_size = output_size
 
@@ -63,13 +67,13 @@ class RandomGenerator(object):
         # 同时取出输入切片和像素级标签。
         image, label = sample['image'], sample['label']
         # 第一次随机数大于 0.5 时，选择离散旋转加翻转增强。
-        if random.random() > 0.5:
+        if self.use_augmentation and random.random() > 1.0 - self.rot_flip_prob:
             # 图像和标签由同一函数同步处理。
             image, label = random_rot_flip(image, label)
         # 仅在第一分支未命中时重新采样随机数；命中则执行小角度旋转。
-        elif random.random() > 0.5:
+        elif self.use_augmentation and self.rot_flip_prob < 1.0 and random.random() > 1.0 - self.rotate_prob / (1.0 - self.rot_flip_prob):
             # 同步旋转图像和标签。
-            image, label = random_rotate(image, label)
+            image, label = random_rotate(image, label, self.rotation_limit)
         # 读取增强后二维切片的高和宽。
         x, y = image.shape
         # 只在当前尺寸与模型目标输入不一致时进行重采样。

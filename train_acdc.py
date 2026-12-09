@@ -157,7 +157,22 @@ def parse_args():
     # auto 自动选 CUDA/CPU，也可显式传 cpu、cuda、cuda:1 等 torch device 字符串。
     parser.add_argument("--device", default="auto")
     # 实际解析命令行并返回配置对象。
-    return parser.parse_args()
+    parser.add_argument('--adam_beta1', type=float, default=0.9)
+    parser.add_argument('--adam_beta2', type=float, default=0.999)
+    parser.add_argument('--adam_eps', type=float, default=1e-8)
+    parser.add_argument('--use_augmentation', type=int, default=1, choices=[0, 1])
+    parser.add_argument('--rot_flip_prob', type=float, default=0.5)
+    parser.add_argument('--rotate_prob', type=float, default=0.25)
+    parser.add_argument('--rotation_limit', type=int, default=20)
+    parser.add_argument('--ce_weight', type=float, default=0.3)
+    parser.add_argument('--dice_weight', type=float, default=0.7)
+    parser.add_argument('--val_num_workers', type=int, default=0)
+    args = parser.parse_args()
+    if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
+        raise ValueError("Augmentation probabilities must be nonnegative and sum to at most 1")
+    if args.rotation_limit < 1:
+        raise ValueError("rotation_limit must be positive")
+    return args
 
 
 # 把用户设备字符串转换为 torch.device。
@@ -212,7 +227,7 @@ def validate(args, model, device, csv_path, epoch):
     # valid 列表中的二维切片会由 ACDCVolumeDataset 按病例和 ED/ES 相位重新堆叠为 [D,H,W]。
     dataset = ACDCVolumeDataset(args.root_path, args.list_dir, split="valid")
     # 每批一个体数据；num_workers=0 避免 H5/NPZ 多进程与病例变长带来的复杂性。
-    loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
+    loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=args.val_num_workers)
     # 收集每个病例的器官 Dice 与病例均值，稍后写 CSV 并做总体平均。
     rows = []
     # 切换评估模式；下一 epoch 开头 main 会再次 model.train()。
@@ -355,7 +370,7 @@ def main():
         # Compose 允许后续继续添加变换；当前仅一个 RandomGenerator。
         transform=transforms.Compose(
             # 同步随机旋转/翻转图像与标签，并缩放至 img_size x img_size。
-            [RandomGenerator(output_size=[args.img_size, args.img_size])]
+            [RandomGenerator(output_size=[args.img_size, args.img_size], use_augmentation=bool(getattr(args, 'use_augmentation', 1)), rot_flip_prob=getattr(args, 'rot_flip_prob', 0.5), rotate_prob=getattr(args, 'rotate_prob', 0.25), rotation_limit=getattr(args, 'rotation_limit', 20))]
             # Compose 结束。
         ),
         # 数据集构造结束。
@@ -412,7 +427,7 @@ def main():
     # AdamW 更新全部可训练参数。
     optimizer = optim.AdamW(
         # 参数迭代器。
-        model.parameters(), lr=args.base_lr, weight_decay=args.weight_decay
+        model.parameters(), lr=args.base_lr, weight_decay=args.weight_decay, betas=(args.adam_beta1, args.adam_beta2), eps=args.adam_eps
         # 优化器构造结束；当前没有学习率 scheduler，学习率保持常数。
     )
     # 仅 args.amp 且 CUDA 时启用梯度缩放；否则 scaler 透明地按普通精度执行。
@@ -464,6 +479,7 @@ def main():
                         ce_loss=ce_loss,
                         # 已构造的 4 类 DiceLoss 对象。
                         dice_loss=dice_loss,
+                        ce_weight=args.ce_weight, dice_weight=args.dice_weight,
                         # 损失调用结束，loss 为带梯度的标量 Tensor。
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
