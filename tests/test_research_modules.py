@@ -17,7 +17,7 @@ def args_for(a, b):
     parser = argparse.ArgumentParser()
     parser.add_argument("--output_dir", default="unused")
     add_research_args(parser)
-    args = parser.parse_args(["--" + FIRST, str(a), "--" + SECOND, str(b)])
+    args = parser.parse_args(["--module1", str(a), "--module2", str(b)])
     finalize_train(args)
     return args
 
@@ -101,6 +101,18 @@ class ResearchTests(unittest.TestCase):
             reloaded.load_state_dict(torch.load(buf, map_location="cpu"), strict=True)
             self.assertTrue(torch.equal(model.eval()(inp), reloaded.eval()(inp)))
 
+    def test_unified_switch_aliases(self):
+        parser = argparse.ArgumentParser()
+        add_research_args(parser)
+        for a, b in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            new = parser.parse_args(["--module1", str(a), "--module2", str(b)])
+            old = parser.parse_args(["--" + FIRST, str(a), "--" + SECOND, str(b)])
+            self.assertEqual(vars(new), vars(old))
+            finalize_train(new)
+            self.assertEqual((new.module1, new.module2), (a, b))
+        default = parser.parse_args([])
+        self.assertEqual((getattr(default, FIRST), getattr(default, SECOND)), (0, 0))
+
     def test_config_restore(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "config.json"
@@ -113,7 +125,7 @@ class ResearchTests(unittest.TestCase):
             self.assertEqual(getattr(args, FIRST), 1)
             self.assertEqual(getattr(args, SECOND), 0)
             with self.assertRaises(ValueError):
-                restore_research(parser.parse_args(["--" + FIRST, "0"]))
+                restore_research(parser.parse_args(["--module1", "0"]))
 
 
 if __name__ == "__main__":
