@@ -423,6 +423,8 @@ def parse_args():
     parser.add_argument('--aug_vertical_flip_prob', type=float, default=0.5)
     parser.add_argument('--aug_horizontal_flip_prob', type=float, default=0.5)
     parser.add_argument('--val_num_workers', type=int, default=None)
+    parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     args = parser.parse_args()
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
@@ -669,7 +671,7 @@ def main():
     # 解析目标设备。
     device = resolve_device(args.device)
     # CUDA时启用锁页内存加速传输。
-    pin_memory = device.type == "cuda"
+    pin_memory = device.type == "cuda" if args.pin_memory is None else bool(args.pin_memory)
 
     # 构造训练DataLoader。
     train_loader = get_loader(
@@ -903,9 +905,12 @@ def main():
     scheduler = None
 
     if args.scheduler == "cosine":
+        t_max = args.max_epochs if args.cosine_t_max is None else args.cosine_t_max
+        if t_max <= 0:
+            raise ValueError("--cosine_t_max must be positive")
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer,
-            T_max=args.max_epochs,
+            T_max=t_max,
             eta_min=args.min_lr,
         )
 

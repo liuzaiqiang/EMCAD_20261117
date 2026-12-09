@@ -168,6 +168,7 @@ def parse_args():
     parser.add_argument('--dice_weight', type=float, default=0.7)
     parser.add_argument('--val_num_workers', type=int, default=0)
     parser.add_argument('--dice_smooth', type=float, default=1e-5)
+    parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     args = parser.parse_args()
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
@@ -395,7 +396,7 @@ def main():
         # 并行取样进程数。
         num_workers=args.num_workers,
         # CUDA 时锁页内存，可配合异步传输；CPU 时关闭。
-        pin_memory=device.type == "cuda",
+        pin_memory=(device.type == "cuda" if args.pin_memory is None else bool(args.pin_memory)),
         # 每个 worker 启动时固定随机状态。
         worker_init_fn=worker_init_fn,
         # DataLoader 构造结束。

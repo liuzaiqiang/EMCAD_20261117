@@ -111,6 +111,7 @@ def parse_args():
     parser.add_argument("--z_spacing", type=float, default=10.0)
     # 测试随机种子；推理虽无增强，仍用于复现运行环境。
     parser.add_argument("--seed", type=int, default=2222)
+    parser.add_argument("--deterministic", type=int, choices=[0, 1], default=1)
     # auto 自动选择 CUDA/CPU，也可显式传 cpu、cuda、cuda:1。
     parser.add_argument("--device", default="auto")
     # 正数时只测前 N 个病例用于 smoke test；0 表示全部。
@@ -227,7 +228,7 @@ def main():
     restore_checkpoint_config(args)
 
     # 测试固定为确定性模式，保证同环境重复评估稳定。
-    seed_everything(args.seed, deterministic=True)
+    seed_everything(args.seed, deterministic=bool(args.deterministic))
     # 解析实际设备。
     device = resolve_device(args.device)
     # 测试直接加载完整 checkpoint，因此构造模型时无需先加载 ImageNet 预训练权重。

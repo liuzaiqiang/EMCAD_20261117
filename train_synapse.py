@@ -121,6 +121,7 @@ parser.add_argument('--rotation_limit', type=int, default=20)
 parser.add_argument('--z_spacing', type=float, default=1)
 parser.add_argument('--val_num_workers', type=int, default=None)
 parser.add_argument('--dice_smooth', type=float, default=1e-5)
+parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=1)
 args = parser.parse_args()
 if args.dice_smooth <= 0:
     raise ValueError('dice_smooth must be positive')
