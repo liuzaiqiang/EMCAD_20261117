@@ -24,8 +24,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -132,7 +132,24 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
+case "${SAVE_PROBABILITIES}" in
+  0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
+  *) echo "[ERROR] SAVE_PROBABILITIES must be 0 or 1" >&2; exit 2 ;;
+esac
+SAVE_PREDICTIONS="${SAVE_PREDICTIONS:-1}"
+case "${SAVE_PREDICTIONS}" in
+  0|1) [[ "${SAVE_PREDICTIONS}" != "0" ]] || EXTRA_ARGS+=(--no_save_predictions) ;;
+  *) echo "[ERROR] SAVE_PREDICTIONS must be 0 or 1" >&2; exit 2 ;;
+esac
+SEED="${SEED:-2222}"
+EXTRA_ARGS+=(--seed "${SEED}")
+
 PARAM_NAMES=(
+  SAVE_PROBABILITIES SAVE_PREDICTIONS SEED
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -167,7 +184,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_isic.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_probabilities \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 获取后台PID、写PID文件并报告日志及结果目录。

@@ -108,6 +108,9 @@ parser.add_argument('--deterministic', type=int, default=1, help='whether use de
 # 同一份数据、代码和环境下，固定种子用于尽量复现实验随机序列。
 parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 真正解析当前进程的命令行；未显式传入的选项采用上方 default。
+parser.add_argument('--weight_decay', type=float, default=0.0001)
+parser.add_argument('--ce_weight', type=float, default=0.3)
+parser.add_argument('--dice_weight', type=float, default=0.7)
 args = parser.parse_args()
 
 # 只有直接运行 python train_synapse.py 时才进入；被其他模块 import 时不会自动训练。

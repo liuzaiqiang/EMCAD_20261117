@@ -24,8 +24,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -87,7 +87,24 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将测试专属数据路径、推理批量和运行标识写入日志；模型配置由配置文件统一记录。
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+SAVE_NII="${SAVE_NII:-1}"
+case "${SAVE_NII}" in
+  0|1) [[ "${SAVE_NII}" != "1" ]] || EXTRA_ARGS+=(--save_nii) ;;
+  *) echo "[ERROR] SAVE_NII must be 0 or 1" >&2; exit 2 ;;
+esac
+SAVE_NPZ="${SAVE_NPZ:-1}"
+case "${SAVE_NPZ}" in
+  0|1) [[ "${SAVE_NPZ}" != "1" ]] || EXTRA_ARGS+=(--save_npz) ;;
+  *) echo "[ERROR] SAVE_NPZ must be 0 or 1" >&2; exit 2 ;;
+esac
+SEED="${SEED:-2222}"
+EXTRA_ARGS+=(--seed "${SEED}")
+
 PARAM_NAMES=(
+  SAVE_NII SAVE_NPZ SEED
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -120,8 +137,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --z_spacing "${Z_SPACING}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
-  --save_nii \
-  --save_npz \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $!取得刚启动的后台测试进程PID；先报告，再写入与RUN_ID同名的PID文件。

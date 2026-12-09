@@ -31,8 +31,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -82,13 +82,17 @@ WEIGHT_DECAY="${WEIGHT_DECAY:-1e-4}"
 # 在医学图像分割里，比如多数据集训练、难样本较多、loss 权重较大时，CLIP=0.5可以避免某一批难样本把参数更新幅度拉得过大。
 #总计：CLIP=0.5 通常决定的是：反向传播后，模型梯度允许的最大更新幅度上限。它主要用来稳定训练、防止梯度爆炸；值越小更新越保守，值越大更新越激进。
 CLIP="${CLIP:-0.5}"
-SCHEDULER=constant
+SCHEDULER="${SCHEDULER:-constant}"
 
 NUM_WORKERS="${NUM_WORKERS:-8}"
-SCALE_RATES=(0.75 1.0 1.25)
-SCALE_RATES_DISPLAY="${SCALE_RATES[*]}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+SCALE_RATES="${SCALE_RATES:-0.75 1.0 1.25}"
+read -r -a SCALE_RATES_ARRAY <<< "${SCALE_RATES}"
+(( ${#SCALE_RATES_ARRAY[@]} > 0 )) || { echo "[ERROR] SCALE_RATES must not be empty" >&2; exit 2; }
+SCALE_RATES_DISPLAY="${SCALE_RATES_ARRAY[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+read -r -a KERNEL_SIZES_ARRAY <<< "${KERNEL_SIZES}"
+(( ${#KERNEL_SIZES_ARRAY[@]} > 0 )) || { echo "[ERROR] KERNEL_SIZES must not be empty" >&2; exit 2; }
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARRAY[*]}"
 
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
@@ -174,7 +178,9 @@ test -d "${DATA_ROOT}/${DATASET_NAME}/val/masks" || {
 }
 
 # PVTv2编码器需要与名称对应的本地预训练权重；ResNet等其他编码器跳过此文件检查。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "${USE_PRETRAIN}" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
+if [[ "${USE_PRETRAIN}" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -193,14 +199,50 @@ RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+case "${USE_PRETRAIN}" in
+  0|1) [[ "${USE_PRETRAIN}" != "0" ]] || EXTRA_ARGS+=(--no_pretrain) ;;
+  *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2 ;;
+esac
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+case "${NO_DW_PARALLEL}" in
+  0|1) [[ "${NO_DW_PARALLEL}" != "1" ]] || EXTRA_ARGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+CONCATENATION="${CONCATENATION:-0}"
+case "${CONCATENATION}" in
+  0|1) [[ "${CONCATENATION}" != "1" ]] || EXTRA_ARGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+AMP="${AMP:-0}"
+case "${AMP}" in
+  0|1) [[ "${AMP}" != "1" ]] || EXTRA_ARGS+=(--amp) ;;
+  *) echo "[ERROR] AMP must be 0 or 1" >&2; exit 2 ;;
+esac
+CHECKPOINT="${CHECKPOINT:-}"
+if [[ -n "${CHECKPOINT}" ]]; then EXTRA_ARGS+=(--checkpoint "${CHECKPOINT}"); fi
+USE_AUGMENTATION="${USE_AUGMENTATION:-1}"
+case "${USE_AUGMENTATION}" in
+  0|1) [[ "${USE_AUGMENTATION}" != "0" ]] || EXTRA_ARGS+=(--no_augmentation) ;;
+  *) echo "[ERROR] USE_AUGMENTATION must be 0 or 1" >&2; exit 2 ;;
+esac
+MIN_LR="${MIN_LR:-1e-6}"
+EXTRA_ARGS+=(--min_lr "${MIN_LR}")
+THRESHOLD="${THRESHOLD:-0.5}"
+EXTRA_ARGS+=(--threshold "${THRESHOLD}")
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT USE_AUGMENTATION MIN_LR THRESHOLD
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -229,7 +271,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARRAY[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -244,7 +286,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --weight_decay "${WEIGHT_DECAY}" \
   --clip "${CLIP}" \
   --scheduler "${SCHEDULER}" \
-  --scale_rates "${SCALE_RATES[@]}" \
+  --scale_rates "${SCALE_RATES_ARRAY[@]}" \
   "${MULTI_SCALE_ARGS[@]}" \
   "${IMAGE_MODE_ARGS[@]}" \
   --n_gpu "${N_GPU}" \
@@ -255,6 +297,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --max_train_batches "${MAX_TRAIN_BATCHES}" \
   --max_valid_cases "${MAX_VALID_CASES}" \
   --device "${DEVICE}" \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # $!取得最近后台进程PID；写入PID文件后，stop_train_polyp.sh会同时校验PID和RUN_ID再停止。

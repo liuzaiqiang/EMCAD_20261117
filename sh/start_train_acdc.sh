@@ -22,8 +22,8 @@ export MODEL_TRACE="${MODEL_TRACE:-0}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -71,12 +71,14 @@ DATASET="ACDC"
 BASE_LR="${BASE_LR:-1e-4}"
 SUPERVISION="${SUPERVISION:-mutation}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
-ENCODER="pvt_v2_b2"
-EXPANSION_FACTOR="2"
-LGAG_KS="3"
-ACTIVATION_MSCB="relu6"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+ENCODER="${ENCODER:-pvt_v2_b2}"
+EXPANSION_FACTOR="${EXPANSION_FACTOR:-2}"
+LGAG_KS="${LGAG_KS:-3}"
+ACTIVATION_MSCB="${ACTIVATION_MSCB:-relu6}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+read -r -a KERNEL_SIZES_ARRAY <<< "${KERNEL_SIZES}"
+(( ${#KERNEL_SIZES_ARRAY[@]} > 0 )) || { echo "[ERROR] KERNEL_SIZES must not be empty" >&2; exit 2; }
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARRAY[*]}"
 
 
 DETERMINISTIC="${DETERMINISTIC:-1}"
@@ -93,11 +95,11 @@ test -d "${ROOT_PATH}/train" || { echo "[ERROR] ROOT_PATH/train not found: ${ROO
 test -d "${ROOT_PATH}/valid" || { echo "[ERROR] ROOT_PATH/valid not found: ${ROOT_PATH}/valid"; exit 1; }
 test -f "${LIST_DIR}/train.txt" || { echo "[ERROR] train list not found: ${LIST_DIR}/train.txt"; exit 1; }
 test -f "${LIST_DIR}/valid.txt" || { echo "[ERROR] valid list not found: ${LIST_DIR}/valid.txt"; exit 1; }
-test -f "${PRETRAINED_DIR}/pvt_v2_b2.pth" || {
-  echo "[ERROR] pretrained model not found: ${PRETRAINED_DIR}/pvt_v2_b2.pth"
-  echo "[ERROR] This Synapse-style launcher uses the pretrained EMCAD encoder."
-  exit 1
-}
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "${USE_PRETRAIN}" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
+if [[ "${USE_PRETRAIN}" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
+  test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || { echo "[ERROR] pretrained model not found: ${PRETRAINED_DIR}/${ENCODER}.pth" >&2; exit 1; }
+fi
 
 # 秒级时间戳加随机十六进制后缀组成唯一运行标识，避免并发启动相互覆盖日志/PID文件。
 TS="$(date +%F_%H%M%S)"
@@ -111,14 +113,53 @@ echo "[INFO] RUN_ID=${RUN_ID}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 LOG_FILE="${LOG_DIR}/train_${DATASET}_imgSize_${IMG_SIZE}_batchSize_${BATCH_SIZE}_lr_${BASE_LR}_max_epochs_${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+case "${USE_PRETRAIN}" in
+  0|1) [[ "${USE_PRETRAIN}" != "0" ]] || EXTRA_ARGS+=(--no_pretrain) ;;
+  *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2 ;;
+esac
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+case "${NO_DW_PARALLEL}" in
+  0|1) [[ "${NO_DW_PARALLEL}" != "1" ]] || EXTRA_ARGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+CONCATENATION="${CONCATENATION:-0}"
+case "${CONCATENATION}" in
+  0|1) [[ "${CONCATENATION}" != "1" ]] || EXTRA_ARGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+AMP="${AMP:-0}"
+case "${AMP}" in
+  0|1) [[ "${AMP}" != "1" ]] || EXTRA_ARGS+=(--amp) ;;
+  *) echo "[ERROR] AMP must be 0 or 1" >&2; exit 2 ;;
+esac
+CHECKPOINT="${CHECKPOINT:-}"
+if [[ -n "${CHECKPOINT}" ]]; then EXTRA_ARGS+=(--checkpoint "${CHECKPOINT}"); fi
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
+EXTRA_ARGS+=(--weight_decay "${WEIGHT_DECAY}")
+VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
+EXTRA_ARGS+=(--validate_every "${VALIDATE_EVERY}")
+INFERENCE_BATCH_SIZE="${INFERENCE_BATCH_SIZE:-8}"
+EXTRA_ARGS+=(--inference_batch_size "${INFERENCE_BATCH_SIZE}")
+MAX_TRAIN_BATCHES="${MAX_TRAIN_BATCHES:-0}"
+EXTRA_ARGS+=(--max_train_batches "${MAX_TRAIN_BATCHES}")
+MAX_VALID_VOLUMES="${MAX_VALID_VOLUMES:-0}"
+EXTRA_ARGS+=(--max_valid_volumes "${MAX_VALID_VOLUMES}")
+DEVICE="${DEVICE:-auto}"
+EXTRA_ARGS+=(--device "${DEVICE}")
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT WEIGHT_DECAY VALIDATE_EVERY INFERENCE_BATCH_SIZE MAX_TRAIN_BATCHES MAX_VALID_VOLUMES DEVICE
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -147,7 +188,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
   --pretrained_dir "${PRETRAINED_DIR}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARRAY[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -160,6 +201,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --n_gpu "${N_GPU}" \
   --deterministic "${DETERMINISTIC}" \
   --seed "${SEED}" \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 保存刚启动后台任务的PID；脚本本身成功结束不代表训练完成，只表示启动和PID记录成功。

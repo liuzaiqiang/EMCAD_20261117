@@ -26,8 +26,8 @@ cd "${PROJECT_DIR}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -94,7 +94,21 @@ LOG_FILE="${RUN_DIR}/test.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
+case "${SAVE_VOLUMES}" in
+  0|1) [[ "${SAVE_VOLUMES}" != "0" ]] || EXTRA_ARGS+=(--no-save-volumes) ;;
+  *) echo "[ERROR] SAVE_VOLUMES must be 0 or 1" >&2; exit 2 ;;
+esac
+DETERMINISTIC="${DETERMINISTIC:-1}"
+EXTRA_ARGS+=(--deterministic "${DETERMINISTIC}")
+SEED="${SEED:-}"
+if [[ -n "${SEED}" ]]; then EXTRA_ARGS+=(--seed "${SEED}"); fi
+
 PARAM_NAMES=(
+  SAVE_VOLUMES DETERMINISTIC SEED
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -123,6 +137,7 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
   "${EXPORT_FLAGS[@]}" \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 

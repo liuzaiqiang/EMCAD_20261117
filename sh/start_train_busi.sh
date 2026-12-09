@@ -21,8 +21,8 @@ export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-1}"
 
 
 #210服务器
-CONDA_BASE="/home/lzq/lzqEnvs/miniconda3"
-CONDA_ENV_PREFIX="/home/lzq/lzqEnvs/miniconda3/envs/sld_emcad"
+CONDA_BASE="${CONDA_BASE:-/home/lzq/lzqEnvs/miniconda3}"
+CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 
 
 #autoDL
@@ -75,8 +75,10 @@ MIN_LR="${MIN_LR:-1e-6}"
 
 # DataLoader、随机性、验证/保存周期、调试上限和设备选择。
 NUM_WORKERS="${NUM_WORKERS:-8}"
-KERNEL_SIZES=(1 3 5)
-KERNEL_SIZES_DISPLAY="${KERNEL_SIZES[*]}"
+KERNEL_SIZES="${KERNEL_SIZES:-1 3 5}"
+read -r -a KERNEL_SIZES_ARRAY <<< "${KERNEL_SIZES}"
+(( ${#KERNEL_SIZES_ARRAY[@]} > 0 )) || { echo "[ERROR] KERNEL_SIZES must not be empty" >&2; exit 2; }
+KERNEL_SIZES_DISPLAY="${KERNEL_SIZES_ARRAY[*]}"
 DETERMINISTIC="${DETERMINISTIC:-1}"
 SEED="${SEED:-2222}"
 VALIDATE_EVERY="${VALIDATE_EVERY:-1}"
@@ -123,7 +125,9 @@ do
 done
 
 # 仅 PVTv2 编码器检查本地预训练权重。
-if [[ "${ENCODER}" == pvt_v2_* ]]; then
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+[[ "${USE_PRETRAIN}" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
+if [[ "${USE_PRETRAIN}" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -144,7 +148,7 @@ RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
@@ -152,7 +156,39 @@ LOG_FILE="${LOG_DIR}/${RUN_ID}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BA
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE=disabled_for_BUSI
+# Optional command-line overrides; unchanged defaults retain the existing behavior.
+EXTRA_ARGS=()
+USE_PRETRAIN="${USE_PRETRAIN:-1}"
+case "${USE_PRETRAIN}" in
+  0|1) [[ "${USE_PRETRAIN}" != "0" ]] || EXTRA_ARGS+=(--no_pretrain) ;;
+  *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2 ;;
+esac
+NO_DW_PARALLEL="${NO_DW_PARALLEL:-0}"
+case "${NO_DW_PARALLEL}" in
+  0|1) [[ "${NO_DW_PARALLEL}" != "1" ]] || EXTRA_ARGS+=(--no_dw_parallel) ;;
+  *) echo "[ERROR] NO_DW_PARALLEL must be 0 or 1" >&2; exit 2 ;;
+esac
+CONCATENATION="${CONCATENATION:-0}"
+case "${CONCATENATION}" in
+  0|1) [[ "${CONCATENATION}" != "1" ]] || EXTRA_ARGS+=(--concatenation) ;;
+  *) echo "[ERROR] CONCATENATION must be 0 or 1" >&2; exit 2 ;;
+esac
+AMP="${AMP:-0}"
+case "${AMP}" in
+  0|1) [[ "${AMP}" != "1" ]] || EXTRA_ARGS+=(--amp) ;;
+  *) echo "[ERROR] AMP must be 0 or 1" >&2; exit 2 ;;
+esac
+CHECKPOINT="${CHECKPOINT:-}"
+if [[ -n "${CHECKPOINT}" ]]; then EXTRA_ARGS+=(--checkpoint "${CHECKPOINT}"); fi
+USE_AUGMENTATION="${USE_AUGMENTATION:-1}"
+case "${USE_AUGMENTATION}" in
+  0|1) [[ "${USE_AUGMENTATION}" != "0" ]] || EXTRA_ARGS+=(--no_augmentation) ;;
+  *) echo "[ERROR] USE_AUGMENTATION must be 0 or 1" >&2; exit 2 ;;
+esac
+
 PARAM_NAMES=(
+  USE_PRETRAIN NO_DW_PARALLEL CONCATENATION AMP CHECKPOINT USE_AUGMENTATION
+
   MODEL_TRACE
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
@@ -182,7 +218,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_busi.py \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
-  --kernel_sizes "${KERNEL_SIZES[@]}" \
+  --kernel_sizes "${KERNEL_SIZES_ARRAY[@]}" \
   --expansion_factor "${EXPANSION_FACTOR}" \
   --lgag_ks "${LGAG_KS}" \
   --activation_mscb "${ACTIVATION_MSCB}" \
@@ -206,6 +242,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_busi.py \
   --max_train_batches "${MAX_TRAIN_BATCHES}" \
   --max_valid_cases "${MAX_VALID_CASES}" \
   --device "${DEVICE}" \
+  "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
 # 保存后台PID；停止脚本会同时核对PID文件和RUN_ID环境，降低PID复用误杀风险。
