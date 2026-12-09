@@ -180,7 +180,8 @@ def _parse_args():
     # input for BUSI. Polyp/ISIC
     # multi-scale training is disabled.
     # 强制关闭 train_polyp 的 0.75/1/1.25 多尺度训练，保持256固定输入。
-    args.no_multi_scale = True
+    if not _option_was_given('--multi_scale') and not _option_was_given('--no_multi_scale'):
+        args.no_multi_scale = True
 
     # 准备数据具体 BUSI 根目录。
     dataset_root = resolve_busi_dataset_root(args.data_root)

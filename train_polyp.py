@@ -409,7 +409,21 @@ def parse_args():
     )
 
     # 解析实际命令行并返回 Namespace。
-    return parser.parse_args()
+    parser.add_argument('--adam_beta1', type=float, default=0.9)
+    parser.add_argument('--adam_beta2', type=float, default=0.999)
+    parser.add_argument('--adam_eps', type=float, default=1e-8)
+    parser.add_argument('--structure_kernel_size', type=int, default=31)
+    parser.add_argument('--structure_boundary_weight', type=float, default=5.0)
+    parser.add_argument('--structure_iou_smooth', type=float, default=1.0)
+    parser.add_argument('--structure_bce_weight', type=float, default=1.0)
+    parser.add_argument('--structure_iou_weight', type=float, default=1.0)
+    parser.add_argument('--multi_scale', dest='no_multi_scale', action='store_false', default=False)
+    args = parser.parse_args()
+    if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:
+        raise ValueError('structure_kernel_size must be a positive odd integer')
+    if args.structure_boundary_weight < 0 or args.structure_iou_smooth <= 0 or min(args.structure_bce_weight, args.structure_iou_weight) < 0:
+        raise ValueError('Invalid structure loss weights or smoothing')
+    return args
 
 
 # 向 history.csv 追加一个 epoch 汇总；首次写入时自动添加表头。
@@ -872,6 +886,7 @@ def main():
         model.parameters(),
         lr=args.base_lr,
         weight_decay=args.weight_decay,
+        betas=(args.adam_beta1, args.adam_beta2), eps=args.adam_eps,
     )
 
     scheduler = None
@@ -964,6 +979,11 @@ def main():
                             outputs,
                             scaled_masks,
                             args.supervision,
+                            kernel_size=args.structure_kernel_size,
+                            boundary_weight=args.structure_boundary_weight,
+                            iou_smooth=args.structure_iou_smooth,
+                            bce_weight=args.structure_bce_weight,
+                            iou_weight=args.structure_iou_weight,
                         )
 
                     scaler.scale(loss).backward()

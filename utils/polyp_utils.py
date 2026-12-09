@@ -201,15 +201,15 @@ def load_checkpoint(model, path):
 # 论文对应：主文 PDF 第6页/印刷第6页 §4.1 说明二分类采用“加权 BCE + 加权 IoU”。
 # 论文只给出损失类型，没有写出这里的 31x31 局部平均、边界权重系数 5、平滑常数 1；
 # 这些数值属于仓库的具体实现细节。logits/mask 预期形状均为 [B,1,H,W]。
-def structure_loss(logits, mask):
+def structure_loss(logits, mask, kernel_size=31, boundary_weight=5.0, iou_smooth=1.0, bce_weight=1.0, iou_weight=1.0):
     # 31x31 平均池化估计每个像素邻域内的前景比例，输出尺寸因 stride=1、padding=15 保持不变。
     # abs(局部平均-mask) 在均匀区域接近 0，在前景/背景交界附近较大。
-    weight = 1.0 + 5.0 * torch.abs(
+    weight = 1.0 + boundary_weight * torch.abs(
         F.avg_pool2d(
             mask,
-            kernel_size=31,
+            kernel_size=kernel_size,
             stride=1,
-            padding=15,
+            padding=kernel_size // 2,
         )
         - mask
     )
@@ -244,17 +244,19 @@ def structure_loss(logits, mask):
 
     # 1-IoU 是要最小化的损失；分子分母各加 1 是代码采用的平滑策略。
     weighted_iou = 1.0 - (
-            (intersection + 1.0)
-            / (union - intersection + 1.0)
+            (intersection + iou_smooth)
+            / (union - intersection + iou_smooth)
     )
 
     # 先把每张图的加权 BCE 与加权 IoU 相加，再对 batch/通道取均值。
-    return (weighted_bce + weighted_iou).mean()
+    if bce_weight == 1.0 and iou_weight == 1.0:
+        return (weighted_bce + weighted_iou).mean()
+    return (bce_weight * weighted_bce + iou_weight * weighted_iou).mean()
 
 
 # 根据监督名称决定四个尺度 logits 怎样组合，再对每组调用 structure_loss。
 # 论文定位：主文 PDF 第5页/印刷第5页 §3.3 与 Eq.(11)；Fig.2 位于主文第4页。
-def supervised_structure_loss(outputs, mask, supervision):
+def supervised_structure_loss(outputs, mask, supervision, **loss_kwargs):
     # 正常 EMCAD 有四个输出，顺序为 [p4,p3,p2,p1]，索引 3 即最高分辨率解码头 p1。
     count = len(outputs)
     # indices 通常为 [0,1,2,3]，后续每个内层列表代表一组需要先相加的 logits。
@@ -303,7 +305,7 @@ def supervised_structure_loss(outputs, mask, supervision):
         # 组内先相加的是未激活 logits，而不是 Sigmoid 概率；随后 structure_loss 才负责概率化。
         logits = sum(outputs[index] for index in group)
         # 每一组都计算完整的加权 BCE + 加权 IoU。
-        loss = loss + structure_loss(logits, mask)
+        loss = loss + structure_loss(logits, mask, **loss_kwargs)
 
     # 返回当前监督策略所有组合损失之和。
     return loss
