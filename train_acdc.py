@@ -49,6 +49,7 @@ from torchvision import transforms
 # tqdm 展示训练和验证进度。
 from tqdm import tqdm
 from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
+from lib.research_runtime import add_research_args, finalize_train
 
 # acdc_utils 汇总 ACDC 专用模型构建、损失、推理、指标、种子与 checkpoint 兼容逻辑。
 from utils.acdc_utils import (
@@ -171,7 +172,9 @@ def parse_args():
     parser.add_argument('--dice_smooth', type=float, default=1e-5)
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
+    add_research_args(parser)
     args = parser.parse_args()
+    finalize_train(args)
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
     if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:

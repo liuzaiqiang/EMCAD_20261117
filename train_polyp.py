@@ -34,6 +34,7 @@ from torch.cuda.amp import GradScaler, autocast
 # tqdm 显示 epoch/batch 进度。
 from tqdm import tqdm
 from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
+from lib.research_runtime import add_research_args, finalize_train
 
 # 默认使用通用二分类图像/掩膜严格配对加载器；ISIC/BUSI 包装器会替换它。
 from utils.dataloader_polyp import get_loader
@@ -427,7 +428,9 @@ def parse_args():
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     add_optimizer_options(parser)
+    add_research_args(parser)
     args = parser.parse_args()
+    finalize_train(args)
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:

@@ -1,3 +1,4 @@
+from lib.research_runtime import add_research_args, restore_research
 # argparse 定义 Polyp 验证/测试命令行参数。
 import argparse
 # json 保存机器可读的评估摘要与实际配置。
@@ -265,7 +266,10 @@ def parse_args():
     parser.add_argument("--merge_instance_masks", type=int, choices=[0, 1], default=0)
 
     # 返回 Namespace；后续 build_model/get_loader 直接读取其中字段。
-    return parser.parse_args()
+    add_research_args(parser, testing=True)
+    args = parser.parse_args()
+    restore_research(args)
+    return args
 
 
 # 从 checkpoint 同目录配置恢复网络结构、输入尺寸和掩膜解码方式。

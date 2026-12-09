@@ -48,6 +48,7 @@ from utils.utils import test_single_volume, check_synapse_png
 
 # EMCADNet 必须用与训练 checkpoint 一致的结构参数重新实例化。
 from lib.networks import EMCADNet
+from lib.research_runtime import add_research_args, restore_research, attach_research
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 
@@ -136,7 +137,9 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
 parser.add_argument('--num_workers', type=int, default=0)
 parser.add_argument('--z_spacing', type=float, default=1.0)
+add_research_args(parser, testing=True)
 args = parser.parse_args()
+restore_research(args, args.train_config or None)
 if not args.train_config:
     args.train_config = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), 'config.json')
 
@@ -331,6 +334,7 @@ if __name__ == "__main__":
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
                      encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir)
     # 把模型移到默认 GPU；本测试入口没有 CPU 回退。
+    model = attach_research(model, args)
     model.cuda()
 
     # 只加载显式指定的候选权重，不从文件名猜测其他权重。

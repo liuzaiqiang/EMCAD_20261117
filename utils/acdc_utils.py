@@ -20,6 +20,7 @@ from lib.benchmarking import synchronize
 
 # 复用项目统一的编码器 + EMCAD 解码器封装。
 from lib.networks import EMCADNet
+from lib.research_runtime import attach_research
 
 # ACDC 的网络输出共四类：背景、右心室、心肌、左心室。
 ACDC_NUM_CLASSES = 4
@@ -48,7 +49,7 @@ def seed_everything(seed, deterministic=True):
 # 根据命令行参数构造 ACDC 四分类 EMCADNet。
 def build_model(args, pretrain):
     # 直接返回统一模型实例；本函数只集中参数映射，不改变网络结构。
-    return EMCADNet(
+    model = EMCADNet(
         # ACDC 固定输出 4 个互斥类别 logits。
         num_classes=ACDC_NUM_CLASSES,
         # MSDC 各深度卷积分支的卷积核尺寸。
@@ -70,6 +71,7 @@ def build_model(args, pretrain):
         # 本地 PVT 权重目录。
         pretrained_dir=args.pretrained_dir,
     )
+    return attach_research(model, args)
 
 
 # 把模型输出规范为列表，统一处理单输出与 EMCAD 多尺度输出。

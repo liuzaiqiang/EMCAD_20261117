@@ -1,3 +1,4 @@
+from lib.research_runtime import add_research_args, restore_research
 # ============================== 初学者阅读总览 ==============================
 # 本文件加载 ACDC checkpoint，对完整三维心脏 MRI 逐切片推理并汇总病例级指标。
 # 类别约定：0=背景，1=RV（右心室），2=MYO（心肌），3=LV（左心室）。
@@ -121,7 +122,10 @@ def parse_args():
     # 出现后把离散预测类别图保存为压缩 NPZ。
     parser.add_argument("--save_npz", action="store_true")
     # 实际解析命令行。
-    return parser.parse_args()
+    add_research_args(parser, testing=True)
+    args = parser.parse_args()
+    restore_research(args)
+    return args
 
 
 # 从训练配置恢复 ACDC 模型参数，并拒绝与 checkpoint 不一致的显式覆盖。
