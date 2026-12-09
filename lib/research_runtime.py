@@ -27,7 +27,13 @@ def add_research_args(parser, testing=False):
         kwargs = {"type": typ, "default": None if testing else default}
         if name in (FIRST, SECOND):
             kwargs["choices"] = [0, 1]
-        parser.add_argument("--" + name, **kwargs)
+        # 统一 CLI 开关；内部 dest 保留原名，兼容旧权重配置。
+        if name == FIRST:
+            parser.add_argument("--module1", "--" + name, dest=name, **kwargs)
+        elif name == SECOND:
+            parser.add_argument("--module2", "--" + name, dest=name, **kwargs)
+        else:
+            parser.add_argument("--" + name, **kwargs)
 
 
 def validate(args):
@@ -52,6 +58,7 @@ def tag(args):
 
 def finalize_train(args):
     validate(args)
+    args.module1, args.module2 = getattr(args, FIRST), getattr(args, SECOND)
     args.research_id = RESEARCH_ID
     args.research_tag = tag(args)
     # Shell 已预留独立目录。直接 Python 启动时也隔离；各数据集包装器可能再设默认输出根。
@@ -72,6 +79,7 @@ def restore_research(args, config_path=None):
             raise ValueError("Checkpoint research option mismatch: " + name)
         setattr(args, name, value)
     validate(args)
+    args.module1, args.module2 = getattr(args, FIRST), getattr(args, SECOND)
     args.research_id = RESEARCH_ID
     args.research_tag = tag(args)
     print("[RESEARCH] restored:", args.research_tag, {name: getattr(args, name) for name, _, _ in options()})
