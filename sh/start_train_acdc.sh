@@ -114,7 +114,7 @@ source "${PROJECT_DIR}/sh/research_options.sh"
 research_prepare_train
 RUN_ID="${RUN_ID}_${RESEARCH_TAG}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
-  "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
+  "${RESEARCH_OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
@@ -199,7 +199,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
-  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
+  RESEARCH_TAG RESEARCH_OUTPUT_DIR "${RESEARCH_NAMES[@]}"
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
   DICE_SMOOTH
@@ -229,7 +229,7 @@ PARAM_NAMES=(
 nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --root_path "${ROOT_PATH}" \
   --list_dir "${LIST_DIR}" \
-  --output_dir "${OUTPUT_DIR}" \
+  --output_dir "${RESEARCH_OUTPUT_DIR}" \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
