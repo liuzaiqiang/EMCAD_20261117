@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# 本分支独立消融开关：syxgjz=双源相关校准；gpdchf=高频差分恢复。默认两者关闭。
+research_prepare_train() {
+  syxgjz="${syxgjz:-0}"
+  syxgjz_stages="${syxgjz_stages:-1,2,3}"
+  syxgjz_gain="${syxgjz_gain:-0.1}"
+  syxgjz_window="${syxgjz_window:-3}"
+  syxgjz_eps="${syxgjz_eps:-1e-4}"
+  gpdchf="${gpdchf:-0}"
+  gpdchf_stages="${gpdchf_stages:-1,2}"
+  gpdchf_gain="${gpdchf_gain:-0.1}"
+  gpdchf_window="${gpdchf_window:-3}"
+  gpdchf_eps="${gpdchf_eps:-1e-4}"
+  RESEARCH_NAMES=(syxgjz gpdchf syxgjz_stages syxgjz_gain syxgjz_window syxgjz_eps gpdchf_stages gpdchf_gain gpdchf_window gpdchf_eps)
+  RESEARCH_ARGS=()
+  local name
+  for name in syxgjz gpdchf; do
+    [[ "${!name}" =~ ^[01]$ ]] || { echo "[ERROR] $name must be 0 or 1" >&2; exit 2; }
+  done
+  for name in "${RESEARCH_NAMES[@]}"; do
+    RESEARCH_ARGS+=("--$name" "${!name}")
+  done
+  case "${syxgjz}${gpdchf}" in
+    00) RESEARCH_TAG=baseline ;;
+    10) RESEARCH_TAG=module_a_syxgjz ;;
+    01) RESEARCH_TAG=module_b_gpdchf ;;
+    11) RESEARCH_TAG=module_ab_syxgjz_gpdchf ;;
+  esac
+  OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
+}
+research_prepare_test() {
+  RESEARCH_NAMES=(syxgjz gpdchf syxgjz_stages syxgjz_gain syxgjz_window syxgjz_eps gpdchf_stages gpdchf_gain gpdchf_window gpdchf_eps)
+  RESEARCH_ARGS=()
+  RESEARCH_TAG=checkpoint_auto
+  local name value
+  for name in "${RESEARCH_NAMES[@]}"; do
+    value="${!name-}"
+    if [[ -n "$value" ]]; then
+      if [[ "$name" == "syxgjz" || "$name" == "gpdchf" ]]; then
+        [[ "$value" =~ ^[01]$ ]] || { echo "[ERROR] $name must be 0 or 1" >&2; exit 2; }
+      fi
+      RESEARCH_ARGS+=("--$name" "$value")
+    else
+      printf -v "$name" '%s' auto
+    fi
+  done
+}
