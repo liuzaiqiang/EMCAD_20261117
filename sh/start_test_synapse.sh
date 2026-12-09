@@ -95,7 +95,9 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_options.sh"
+research_prepare_test
+EXTRA_ARGS=("${RESEARCH_ARGS[@]}")
 SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
 case "${SAVE_VOLUMES}" in
   0|1) [[ "${SAVE_VOLUMES}" != "0" ]] || EXTRA_ARGS+=(--no-save-volumes) ;;
@@ -112,6 +114,7 @@ Z_SPACING="${Z_SPACING:-1}"
 EXTRA_ARGS+=(--z_spacing "${Z_SPACING}")
 
 PARAM_NAMES=(
+  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
   NUM_WORKERS Z_SPACING
   SAVE_VOLUMES DETERMINISTIC SEED
 

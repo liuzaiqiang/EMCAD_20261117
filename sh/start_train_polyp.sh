@@ -196,6 +196,9 @@ RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
 
 # 参数快照追加到日志；终端只保留便于复制的RUN_ID和后续PID/路径信息。
+source "${PROJECT_DIR}/sh/research_options.sh"
+research_prepare_train
+RUN_ID="${RUN_ID}_${RESEARCH_TAG}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
@@ -203,11 +206,11 @@ RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
-LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}.log"
+LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchSize${BATCH_SIZE}_lr${BASE_LR}_epo${MAX_EPOCHS}_${TS}_RAND_${RAND}_${RESEARCH_TAG}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${RESEARCH_ARGS[@]}")
 USE_PRETRAIN="${USE_PRETRAIN:-1}"
 case "${USE_PRETRAIN}" in
   0|1) [[ "${USE_PRETRAIN}" != "0" ]] || EXTRA_ARGS+=(--no_pretrain) ;;
@@ -281,6 +284,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
+  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
   VAL_NUM_WORKERS

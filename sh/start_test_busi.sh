@@ -138,7 +138,9 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_options.sh"
+research_prepare_test
+EXTRA_ARGS=("${RESEARCH_ARGS[@]}")
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
@@ -155,6 +157,7 @@ THRESHOLD="${THRESHOLD:-}"
 if [[ -n "${THRESHOLD}" ]]; then EXTRA_ARGS+=(--threshold "${THRESHOLD}"); fi
 
 PARAM_NAMES=(
+  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED THRESHOLD
 
   MODEL_TRACE

@@ -133,7 +133,9 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_options.sh"
+research_prepare_test
+EXTRA_ARGS=("${RESEARCH_ARGS[@]}")
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
@@ -148,6 +150,7 @@ SEED="${SEED:-2222}"
 EXTRA_ARGS+=(--seed "${SEED}")
 
 PARAM_NAMES=(
+  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED
 
   MODEL_TRACE
