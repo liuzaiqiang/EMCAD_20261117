@@ -2,7 +2,7 @@
 
 ## 默认值依据及复现实验约束
 
-全部 261209 研究分支采用相同基础参数接口和默认值，创新模块开关统一为 module1（分支名第一个模块）和 module2（第二个模块），默认均为 0；专属超参数名称仍按模块名称区分。旧开关兼容；Python 支持 --module1 和 --module2。本文优先采用 EMCAD CVPR 2024 正式论文 §4.1（https://openaccess.thecvf.com/content/CVPR2024/papers/Rahman_EMCAD_Efficient_Multi-scale_Convolutional_Attention_Decoding_for_Medical_Image_Segmentation_CVPR_2024_paper.pdf），并参考作者代码 https://github.com/SLDGroup/EMCAD。
+全部 261209 研究分支采用相同基础参数接口和默认值，创新模块开关统一为 module1（分支名第一个模块）和 module2（第二个模块），默认均为 0；专属超参数名称仍按模块名称区分。Python 仅接受 --module1 和 --module2；训练配置仅记录这两个开关。本文优先采用 EMCAD CVPR 2024 正式论文 §4.1（https://openaccess.thecvf.com/content/CVPR2024/papers/Rahman_EMCAD_Efficient_Multi-scale_Convolutional_Attention_Decoding_for_Medical_Image_Segmentation_CVPR_2024_paper.pdf），并参考作者代码 https://github.com/SLDGroup/EMCAD。
 
 | 数据集 | IMG_SIZE | BATCH_SIZE | MAX_EPOCHS | BASE_LR | WEIGHT_DECAY |
 |---|---:|---:|---:|---:|---:|
