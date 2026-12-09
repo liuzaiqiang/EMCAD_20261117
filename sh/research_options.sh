@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# 统一开关 module1=dpyytj，module2=bjyzhf；旧名称兼容：dpyytj=低频语义调节；bjyzhf=边界一致恢复。默认两者关闭。
+# 统一开关 module1=dpyytj，module2=bjyzhf；模块含义：dpyytj=低频语义调节；bjyzhf=边界一致恢复。默认两者关闭。
 research_prepare_train() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${dpyytj:-}" && "${module1}" != "${dpyytj}" ]]; then echo "[ERROR] module1 conflicts with dpyytj" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${bjyzhf:-}" && "${module2}" != "${bjyzhf}" ]]; then echo "[ERROR] module2 conflicts with bjyzhf" >&2; exit 2; fi
-  module1="${module1:-${dpyytj:-0}}"
-  module2="${module2:-${bjyzhf:-0}}"
+  module1="${module1:-0}"
+  module2="${module2:-0}"
   dpyytj_stages="${dpyytj_stages:-1,2,3}"
   dpyytj_gain="${dpyytj_gain:-0.1}"
   dpyytj_window="${dpyytj_window:-3}"
@@ -32,11 +29,8 @@ research_prepare_train() {
   RESEARCH_OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
 }
 research_prepare_test() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${dpyytj:-}" && "${module1}" != "${dpyytj}" ]]; then echo "[ERROR] module1 conflicts with dpyytj" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${bjyzhf:-}" && "${module2}" != "${bjyzhf}" ]]; then echo "[ERROR] module2 conflicts with bjyzhf" >&2; exit 2; fi
-  module1="${module1:-${dpyytj:-}}"
-  module2="${module2:-${bjyzhf:-}}"
+  module1="${module1:-}"
+  module2="${module2:-}"
   RESEARCH_NAMES=(module1 module2 dpyytj_stages dpyytj_gain dpyytj_window dpyytj_eps bjyzhf_stages bjyzhf_gain bjyzhf_window bjyzhf_eps)
   RESEARCH_ARGS=()
   RESEARCH_TAG=checkpoint_auto
