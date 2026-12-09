@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# 统一开关 module1=yycyjz，module2=dsccxf；旧名称兼容：yycyjz=语义差异校正；dsccxf=多尺度残差修复。默认两者关闭。
+# 统一开关 module1=yycyjz，module2=dsccxf；模块含义：yycyjz=语义差异校正；dsccxf=多尺度残差修复。默认两者关闭。
 research_prepare_train() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${yycyjz:-}" && "${module1}" != "${yycyjz}" ]]; then echo "[ERROR] module1 conflicts with yycyjz" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${dsccxf:-}" && "${module2}" != "${dsccxf}" ]]; then echo "[ERROR] module2 conflicts with dsccxf" >&2; exit 2; fi
-  module1="${module1:-${yycyjz:-0}}"
-  module2="${module2:-${dsccxf:-0}}"
+  module1="${module1:-0}"
+  module2="${module2:-0}"
   yycyjz_stages="${yycyjz_stages:-1,2,3}"
   yycyjz_gain="${yycyjz_gain:-0.1}"
   yycyjz_window="${yycyjz_window:-3}"
@@ -32,11 +29,8 @@ research_prepare_train() {
   RESEARCH_OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
 }
 research_prepare_test() {
-  # 新开关优先；旧开关兼容，同时指定且不同则拒绝。
-  if [[ -n "${module1:-}" && -n "${yycyjz:-}" && "${module1}" != "${yycyjz}" ]]; then echo "[ERROR] module1 conflicts with yycyjz" >&2; exit 2; fi
-  if [[ -n "${module2:-}" && -n "${dsccxf:-}" && "${module2}" != "${dsccxf}" ]]; then echo "[ERROR] module2 conflicts with dsccxf" >&2; exit 2; fi
-  module1="${module1:-${yycyjz:-}}"
-  module2="${module2:-${dsccxf:-}}"
+  module1="${module1:-}"
+  module2="${module2:-}"
   RESEARCH_NAMES=(module1 module2 yycyjz_stages yycyjz_gain yycyjz_window yycyjz_eps dsccxf_stages dsccxf_gain dsccxf_window dsccxf_eps)
   RESEARCH_ARGS=()
   RESEARCH_TAG=checkpoint_auto
