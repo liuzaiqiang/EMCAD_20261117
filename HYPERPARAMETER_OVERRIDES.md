@@ -1,16 +1,34 @@
-# 261208_baseline 命令行参数覆盖
+# 261209 系列统一命令行参数覆盖
+
+## 默认值依据及复现实验约束
+
+全部 261209 研究分支采用相同基础参数接口和默认值，只有分支名对应的两个创新模块开关及其专属超参数不同；开关默认关闭。本文优先采用 EMCAD CVPR 2024 正式论文 §4.1（https://openaccess.thecvf.com/content/CVPR2024/papers/Rahman_EMCAD_Efficient_Multi-scale_Convolutional_Attention_Decoding_for_Medical_Image_Segmentation_CVPR_2024_paper.pdf），并参考作者代码 https://github.com/SLDGroup/EMCAD。
+
+| 数据集 | IMG_SIZE | BATCH_SIZE | MAX_EPOCHS | BASE_LR | WEIGHT_DECAY |
+|---|---:|---:|---:|---:|---:|
+| Synapse | 224 | 6 | 300 | 1e-4 | 1e-4 |
+| ACDC | 224 | 12 | 400 | 1e-4 | 1e-4 |
+| Polyp / ISIC | 352 | 16 | 200 | 1e-4 | 1e-4 |
+| BUSI / DSB18 / EM | 256 | 16 | 200 | 1e-4 | 1e-4 |
+
+默认 AdamW；PVTv2-B2、预训练开启、多尺度卷积核 1 3 5、并行深度卷积。Synapse/ACDC 为 CE 0.3 + Dice 0.7；二分类保留论文的 weighted BCE+IoU 和 paper 五项监督。Polyp/ISIC 多尺度比例 0.75 1.0 1.25，梯度裁剪 0.5；BUSI/Cell 固定输入尺寸。公开 train_polyp.py 的 argparse 默认 lr=5e-4、batch=8、mutation、cosine 与论文/本项目既有口径不同；本系列以论文披露数值优先，保留既有 constant 调度（论文未明确调度方式），不宣称逐行复刻公开脚本。ACDC 官方 README 指向 CASCADE，不宣称其 CASCADE 默认即 EMCAD 论文配置。
+
+本次 Synapse Shell 默认 batch 16→6，直接 Python 原已是6；ACDC Python 默认 6/150→12/400，Shell 原已是12/400。原 261208_baseline 分支未修改，旧 baseline 默认 batch=16；若和既有 batch=16 实验公平比较，必须在全部模式和基线上统一显式 BATCH_SIZE=16（或统一使用6重跑）。Top-N、工程日志、路径、种子队列、预训练、网络结构和损失实现不变。仅 Shell 启动器负责运行时工程默认值，直接 Python 的部分非论文工程默认值可能不同。旧 max_iterations 不生效。
+
+
 
 从项目根目录执行。显式环境变量优先于启动器默认值；不指定时沿用现有默认行为。训练队列位置参数指定种子。
 
 ```bash
+mkdir -p logs
 CONDA_BASE=/path/to/miniconda3 \
 CONDA_ENV_PREFIX=/path/to/miniconda3/envs/sld_emcad \
-CUDA_DEVICE=0 IMG_SIZE=224 BATCH_SIZE=16 MAX_EPOCHS=300 \
+CUDA_DEVICE=0 IMG_SIZE=224 BATCH_SIZE=6 MAX_EPOCHS=300 \
 BASE_LR=1e-4 WEIGHT_DECAY=1e-4 NUM_WORKERS=8 \
 CE_WEIGHT=0.3 DICE_WEIGHT=0.7 MODEL_TRACE=0 \
 SYNAPSE_TOPK_ENABLED=1 SYNAPSE_TOPK_SIZE=6 \
 SYNAPSE_TOPK_DICE_THRESHOLD=80 SAVE_LAST=1 \
-nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 > /dev/null 2>&1 < /dev/null &
+nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 >"logs/bootstrap_$(date +%Y%m%d_%H%M%S)_$.log" 2>&1 </dev/null &
 ```
 
 - 通用训练：CONDA_BASE, CONDA_ENV_PREFIX, PYTHON_BIN, CUDA_DEVICE, N_GPU, IMG_SIZE, BATCH_SIZE, MAX_EPOCHS, BASE_LR, WEIGHT_DECAY, NUM_WORKERS, VAL_NUM_WORKERS, PIN_MEMORY, DETERMINISTIC, MODEL_TRACE, ENCODER, USE_PRETRAIN, PRETRAINED_DIR, EXPANSION_FACTOR, KERNEL_SIZES（如 "1 3 5"）, LGAG_KS, ACTIVATION_MSCB, NO_DW_PARALLEL, CONCATENATION, SUPERVISION, ADAM_BETA1, ADAM_BETA2, ADAM_EPS, USE_AUGMENTATION, OUTPUT_DIR。
