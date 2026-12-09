@@ -26,7 +26,7 @@ research_prepare_train() {
     01) RESEARCH_TAG=module_b_bjyzhf ;;
     11) RESEARCH_TAG=module_ab_dpyytj_bjyzhf ;;
   esac
-  OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
+  RESEARCH_OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
 }
 research_prepare_test() {
   RESEARCH_NAMES=(dpyytj bjyzhf dpyytj_stages dpyytj_gain dpyytj_window dpyytj_eps bjyzhf_stages bjyzhf_gain bjyzhf_window bjyzhf_eps)
