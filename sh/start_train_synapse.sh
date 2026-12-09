@@ -74,7 +74,8 @@ VOLUME_PATH="${VOLUME_PATH:-${PROJECT_DIR}/../../../../data/Synapse/test_vol_h5}
 LIST_DIR="${LIST_DIR:-${PROJECT_DIR}/../../../../data/Synapse/lists/lists_Synapse}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_DIR}/model_pth}"
 IMG_SIZE="${IMG_SIZE:-224}"
-BATCH_SIZE="${BATCH_SIZE:-16}"
+# CVPR 2024 §4.1 and official train_synapse.py: 6 per GPU; explicit BATCH_SIZE still overrides.
+BATCH_SIZE="${BATCH_SIZE:-6}"
 SUPERVISION="${SUPERVISION:-mutation}"
 BASE_LR="${BASE_LR:-1e-4}"
 

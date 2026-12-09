@@ -10,7 +10,7 @@ from lib.pretrained_paths import DEFAULT_PVT_DIR
 # RV/MYO/LV Dice -> 病例均值 -> 全验证集均值 -> 选择 best.pth。
 # 论文对应：整体网络见第 3.2 节与图 2，多阶段监督见第 3.3 节，ACDC 结果见第 4.2.3 节；
 # 第 4.1 节论文设置为 224x224、400 epoch、batch size 12、AdamW、lr/wd=1e-4、
-# 0.3*CE+0.7*Dice。当前脚本默认 150 epoch、batch size 6，因此默认命令不是论文原设置的逐项复刻。
+# 0.3*CE+0.7*Dice。当前脚本默认 400 epoch、batch size 12，与论文第4.1节披露的训练设置一致。
 # ========================================================================
 
 # argparse 定义命令行接口。
@@ -129,9 +129,9 @@ def parse_args():
     # 训练/推理切片目标尺寸，默认 224x224。
     parser.add_argument("--img_size", type=int, default=224)
     # DataLoader 每批二维切片数；当前默认 6 与论文 ACDC 的 12 不同。
-    parser.add_argument("--batch_size", type=int, default=6)
+    parser.add_argument("--batch_size", type=int, default=12)
     # 训练轮数；当前默认 150 与论文 ACDC 的 400 不同。
-    parser.add_argument("--max_epochs", type=int, default=150)
+    parser.add_argument("--max_epochs", type=int, default=400)
     # AdamW 初始学习率。
     parser.add_argument("--base_lr", type=float, default=0.0001)
     # AdamW 解耦权重衰减。
