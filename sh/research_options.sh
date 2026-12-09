@@ -26,7 +26,7 @@ research_prepare_train() {
     01) RESEARCH_TAG=module_b_gpdchf ;;
     11) RESEARCH_TAG=module_ab_fxyzjz_gpdchf ;;
   esac
-  OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
+  RESEARCH_OUTPUT_DIR="${OUTPUT_DIR}/${RESEARCH_TAG}"
 }
 research_prepare_test() {
   RESEARCH_NAMES=(fxyzjz gpdchf fxyzjz_stages fxyzjz_gain fxyzjz_window fxyzjz_eps gpdchf_stages gpdchf_gain gpdchf_window gpdchf_eps)

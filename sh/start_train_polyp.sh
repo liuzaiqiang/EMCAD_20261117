@@ -200,7 +200,7 @@ source "${PROJECT_DIR}/sh/research_options.sh"
 research_prepare_train
 RUN_ID="${RUN_ID}_${RESEARCH_TAG}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
-  "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
+  "${RESEARCH_OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
@@ -284,7 +284,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
-  RESEARCH_TAG "${RESEARCH_NAMES[@]}"
+  RESEARCH_TAG RESEARCH_OUTPUT_DIR "${RESEARCH_NAMES[@]}"
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
   VAL_NUM_WORKERS
@@ -316,7 +316,7 @@ PARAM_NAMES=(
 nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_polyp.py \
   --data_root "${DATA_ROOT}" \
   --dataset_name "${DATASET_NAME}" \
-  --output_dir "${OUTPUT_DIR}" \
+  --output_dir "${RESEARCH_OUTPUT_DIR}" \
   --run_dir "${RUN_DIR}" \
   --run_name "${RUN_ID}" \
   --encoder "${ENCODER}" \
