@@ -2,7 +2,7 @@
 
 ## 默认值依据及复现实验约束
 
-全部 261209 研究分支采用相同基础参数接口和默认值，只有分支名对应的两个创新模块开关及其专属超参数不同；开关默认关闭。本文优先采用 EMCAD CVPR 2024 正式论文 §4.1（https://openaccess.thecvf.com/content/CVPR2024/papers/Rahman_EMCAD_Efficient_Multi-scale_Convolutional_Attention_Decoding_for_Medical_Image_Segmentation_CVPR_2024_paper.pdf），并参考作者代码 https://github.com/SLDGroup/EMCAD。
+全部 261209 研究分支采用相同基础参数接口和默认值，创新模块开关统一为 module1（分支名第一个模块）和 module2（第二个模块），默认均为 0；专属超参数名称仍按模块名称区分。旧开关兼容；Python 支持 --module1 和 --module2。本文优先采用 EMCAD CVPR 2024 正式论文 §4.1（https://openaccess.thecvf.com/content/CVPR2024/papers/Rahman_EMCAD_Efficient_Multi-scale_Convolutional_Attention_Decoding_for_Medical_Image_Segmentation_CVPR_2024_paper.pdf），并参考作者代码 https://github.com/SLDGroup/EMCAD。
 
 | 数据集 | IMG_SIZE | BATCH_SIZE | MAX_EPOCHS | BASE_LR | WEIGHT_DECAY |
 |---|---:|---:|---:|---:|---:|
@@ -23,7 +23,7 @@
 mkdir -p logs
 CONDA_BASE=/path/to/miniconda3 \
 CONDA_ENV_PREFIX=/path/to/miniconda3/envs/sld_emcad \
-CUDA_DEVICE=0 IMG_SIZE=224 BATCH_SIZE=6 MAX_EPOCHS=300 \
+CUDA_DEVICE=0 module1=1 module2=1 IMG_SIZE=224 BATCH_SIZE=6 MAX_EPOCHS=300 \
 BASE_LR=1e-4 WEIGHT_DECAY=1e-4 NUM_WORKERS=8 \
 CE_WEIGHT=0.3 DICE_WEIGHT=0.7 MODEL_TRACE=0 \
 SYNAPSE_TOPK_ENABLED=1 SYNAPSE_TOPK_SIZE=6 \
