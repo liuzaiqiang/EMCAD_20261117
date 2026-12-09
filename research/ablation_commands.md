@@ -1,0 +1,20 @@
+# 四种消融启动命令
+
+从项目根运行，先 `mkdir -p logs`。以下保留本分支所有其他训练默认超参数；三个独立种子为示例，允许重复。
+
+```bash
+mkdir -p logs
+jbtjjz=0 bjyzhf=0 CUDA_DEVICE=0 nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 >"logs/bootstrap_00_$(date +%Y%m%d_%H%M%S)_$$.log" 2>&1 </dev/null &
+jbtjjz=1 bjyzhf=0 CUDA_DEVICE=0 nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 >"logs/bootstrap_10_$(date +%Y%m%d_%H%M%S)_$$.log" 2>&1 </dev/null &
+jbtjjz=0 bjyzhf=1 CUDA_DEVICE=0 nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 >"logs/bootstrap_01_$(date +%Y%m%d_%H%M%S)_$$.log" 2>&1 </dev/null &
+jbtjjz=1 bjyzhf=1 CUDA_DEVICE=0 nohup bash sh/run_seed_queue.sh synapse 2222 3407 5678 >"logs/bootstrap_11_$(date +%Y%m%d_%H%M%S)_$$.log" 2>&1 </dev/null &
+```
+同一张 GPU 不应同时启动这四条；按需逐个运行，或指定不同 GPU。模块超参数显式覆盖：jbtjjz_stages=1,2,3 jbtjjz_gain=0.1 jbtjjz_window=3 jbtjjz_eps=1e-4 bjyzhf_stages=1,2 bjyzhf_gain=0.1 bjyzhf_window=3 bjyzhf_eps=1e-4。开关为 0 时模块及其参数不会被构建。
+
+其他数据集使用相同开关，替换队列 key：acdc、polyp、isic、busi、cell。Polyp 指定 DATASET_NAME=Kvasir/ClinicDB/ColonDB/ETIS/BKAI；ISIC 指定 ISIC2017/ISIC2018；Cell 指定 DSB18/EM。路径按现有目录及训练协议确认。
+
+测试无需重复指定开关，按 checkpoint 的 config.json 恢复：
+```bash
+CUDA_DEVICE=0 CKPT=/absolute/path/to/checkpoint.pth bash sh/start_test_synapse.sh
+```
+显式测试开关只允许与 checkpoint 一致。测试其他任务换相应 start_test_*.sh 并指定数据集名。
