@@ -285,11 +285,12 @@ def one_hot_encoder(input_tensor, dataset, n_classes=None):
 # 该实现把背景类别 0 也纳入平均，最终由调用方决定是否再与 CE加权组合。
 class DiceLoss(nn.Module):
     # n_classes 必须等于网络输出 logits 的通道数。
-    def __init__(self, n_classes):
+    def __init__(self, n_classes, smooth=1e-5):
         # nn.Module 的初始化会建立 _parameters、_modules 等内部字典；不调用它，这个类虽然可能能算一次数值，但不能可靠地作为 PyTorch 模块使用。初始化 nn.Module 内部状态。
         super(DiceLoss, self).__init__()
         # 保存类别数供独热编码和逐类循环使用。
         self.n_classes = n_classes
+        self.smooth = smooth
 
     # 类内部的连续标签到独热标签转换。
     # 这里与上面的公开 one_hot_encoder 逻辑相似，但不接收 dataset 参数；它专门
@@ -325,7 +326,7 @@ class DiceLoss(nn.Module):
         # 平滑项防止预测和标签都为空时分母为 0。
         # smooth 只是在分子、分母都很小时提供数值保护；它不是医学意义上的
         # 平滑图像，也不会改变预测边界。值很小是为了不明显改变正常样本的 Dice。
-        smooth = 1e-5
+        smooth = self.smooth
         # 概率与目标逐元素乘积之和，对应软交集。
         # torch.sum 默认把 batch 和空间维全部压成一个标量，因此当前实现计算的是
         # batch-level Dice，而不是先逐病例算 Dice 再平均；两种统计方式并不完全相同。

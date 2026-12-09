@@ -83,11 +83,12 @@ def model_outputs(model, images, mode="test"):
 # ACDC 多类别 soft Dice 损失，直接使用 PyTorch one_hot 实现。
 class DiceLoss(nn.Module):
     # num_classes 应与 logits 通道数一致，ACDC 中为 4。
-    def __init__(self, num_classes):
+    def __init__(self, num_classes, smooth=1e-5):
         # 初始化 Module 内部参数/缓冲区注册机制。
         super().__init__()
         # 保存类别数。
         self.num_classes = num_classes
+        self.smooth = smooth
 
     # logits: [B,C,H,W]，target: [B,H,W]。
     def forward(self, logits, target, softmax=True):
@@ -111,7 +112,7 @@ class DiceLoss(nn.Module):
             dim=dims,
         )
         # 平滑项 1e-5 防止空类别导致 0/0。
-        dice = (2.0 * intersection + 1e-5) / (denominator + 1e-5)
+        dice = (2.0 * intersection + self.smooth) / (denominator + self.smooth)
         # 对四类 Dice 求均值并转换成最小化损失。
         return 1.0 - dice.mean()
 

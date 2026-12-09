@@ -120,7 +120,10 @@ parser.add_argument('--rotate_prob', type=float, default=0.25)
 parser.add_argument('--rotation_limit', type=int, default=20)
 parser.add_argument('--z_spacing', type=float, default=1)
 parser.add_argument('--val_num_workers', type=int, default=None)
+parser.add_argument('--dice_smooth', type=float, default=1e-5)
 args = parser.parse_args()
+if args.dice_smooth <= 0:
+    raise ValueError('dice_smooth must be positive')
 if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
     raise ValueError("Augmentation probabilities must be nonnegative and sum to at most 1")
 if args.rotation_limit < 1:

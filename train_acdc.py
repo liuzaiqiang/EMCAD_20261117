@@ -167,7 +167,10 @@ def parse_args():
     parser.add_argument('--ce_weight', type=float, default=0.3)
     parser.add_argument('--dice_weight', type=float, default=0.7)
     parser.add_argument('--val_num_workers', type=int, default=0)
+    parser.add_argument('--dice_smooth', type=float, default=1e-5)
     args = parser.parse_args()
+    if args.dice_smooth <= 0:
+        raise ValueError('dice_smooth must be positive')
     if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
         raise ValueError("Augmentation probabilities must be nonnegative and sum to at most 1")
     if args.rotation_limit < 1:
@@ -423,7 +426,7 @@ def main():
 
     ce_loss = CrossEntropyLoss()
     # DiceLoss 内部 softmax，并对背景/RV/MYO/LV 四类求平均。
-    dice_loss = DiceLoss(ACDC_NUM_CLASSES)
+    dice_loss = DiceLoss(ACDC_NUM_CLASSES, smooth=args.dice_smooth)
     # AdamW 更新全部可训练参数。
     optimizer = optim.AdamW(
         # 参数迭代器。

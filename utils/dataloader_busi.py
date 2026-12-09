@@ -295,6 +295,7 @@ def get_loader(
         color_image=True,
         # DataLoader 随机种子。
         seed=2222,
+        aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 限定合法划分。
     if split not in VALID_SPLITS:
@@ -336,6 +337,10 @@ def get_loader(
         pin_memory=pin_memory,
         # 增强开关。
         augmentation=augmentation,
+        aug_rotation_limit=aug_rotation_limit,
+        aug_rotate_prob=aug_rotate_prob,
+        aug_vertical_flip_prob=aug_vertical_flip_prob,
+        aug_horizontal_flip_prob=aug_horizontal_flip_prob,
         # 数据划分。
         split=split,
         # 强制 RGB。

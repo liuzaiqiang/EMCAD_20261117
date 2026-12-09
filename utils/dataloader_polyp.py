@@ -119,6 +119,7 @@ class PolypDataset(data.Dataset):
             color_image=True,
             # True 时将同 stem 子目录中的多个 DSB18 实例掩膜合并为二值前景。
             merge_instance_masks=False,
+            aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
     ):
         # 限定合法划分，避免拼写错误静默进入评测分支。
         if split not in {"train", "val", "test"}:
@@ -225,11 +226,11 @@ class PolypDataset(data.Dataset):
                 # 随机变换列表。
                 [
                     # 50% 概率在 ±90 度范围旋转图像和 mask。
-                    A.Rotate(limit=90, p=0.5),
+                    A.Rotate(limit=aug_rotation_limit, p=aug_rotate_prob),
                     # 50% 概率上下翻转。
-                    A.VerticalFlip(p=0.5),
+                    A.VerticalFlip(p=aug_vertical_flip_prob),
                     # 50% 概率左右翻转。
-                    A.HorizontalFlip(p=0.5),
+                    A.HorizontalFlip(p=aug_horizontal_flip_prob),
                 ]
             )
 
@@ -529,6 +530,7 @@ def get_loader(
         seed=2222,
         # 仅用于 DSB18 等实例级标注的显式并集合并。
         merge_instance_masks=False,
+        aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 创建经过严格 stem 配对的数据集。
     dataset = PolypDataset(
@@ -540,6 +542,10 @@ def get_loader(
         trainsize=trainsize,
         # 传入增强开关。
         augmentation=augmentation,
+        aug_rotation_limit=aug_rotation_limit,
+        aug_rotate_prob=aug_rotate_prob,
+        aug_vertical_flip_prob=aug_vertical_flip_prob,
+        aug_horizontal_flip_prob=aug_horizontal_flip_prob,
         # 传入数据划分。
         split=split,
         # 传入通道模式。

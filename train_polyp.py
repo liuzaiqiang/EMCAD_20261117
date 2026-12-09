@@ -418,7 +418,14 @@ def parse_args():
     parser.add_argument('--structure_bce_weight', type=float, default=1.0)
     parser.add_argument('--structure_iou_weight', type=float, default=1.0)
     parser.add_argument('--multi_scale', dest='no_multi_scale', action='store_false', default=False)
+    parser.add_argument('--aug_rotation_limit', type=int, default=90)
+    parser.add_argument('--aug_rotate_prob', type=float, default=0.5)
+    parser.add_argument('--aug_vertical_flip_prob', type=float, default=0.5)
+    parser.add_argument('--aug_horizontal_flip_prob', type=float, default=0.5)
+    parser.add_argument('--val_num_workers', type=int, default=None)
     args = parser.parse_args()
+    if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
+        raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:
         raise ValueError('structure_kernel_size must be a positive odd integer')
     if args.structure_boundary_weight < 0 or args.structure_iou_smooth <= 0 or min(args.structure_bce_weight, args.structure_iou_weight) < 0:
@@ -692,6 +699,10 @@ def main():
         pin_memory=pin_memory,
         # 默认开启增强，除非显式关闭。
         augmentation=not args.no_augmentation,
+        aug_rotation_limit=args.aug_rotation_limit,
+        aug_rotate_prob=args.aug_rotate_prob,
+        aug_vertical_flip_prob=args.aug_vertical_flip_prob,
+        aug_horizontal_flip_prob=args.aug_horizontal_flip_prob,
         # train分支返回固定尺寸mask。
         split="train",
         # 默认RGB，grayscale时单通道。
@@ -725,7 +736,7 @@ def main():
         # 禁止打乱便于复核顺序。
         shuffle=False,
         # worker数。
-        num_workers=args.num_workers,
+        num_workers=args.num_workers if args.val_num_workers is None else args.val_num_workers,
         # 锁页内存。
         pin_memory=pin_memory,
         # 验证不增强。

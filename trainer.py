@@ -305,7 +305,7 @@ def trainer_synapse(args, model, snapshot_path):
     # 交叉熵输入 [B,9,H,W] 原始 logits，目标 [B,H,W] long；内部完成 log-softmax/NLL。
     ce_loss = CrossEntropyLoss()
     # DiceLoss 会 softmax 后把整数标签 one-hot，逐类计算并平均 9 个类别的 Dice loss。
-    dice_loss = DiceLoss(num_classes)
+    dice_loss = DiceLoss(num_classes, smooth=getattr(args, 'dice_smooth', 1e-5))
 
     # 这是保留的 SGD 备选方案
     # optimizer = optim.SGD(model.parameters(), lr=base_lr, momentum=0.9, weight_decay=0.0001)

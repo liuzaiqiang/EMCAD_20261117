@@ -201,6 +201,7 @@ class ISICDataset(data.Dataset):
             split="train",
             # ISIC 只支持 True；保留参数与通用加载器接口一致。
             color_image=True,
+            aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
     ):
         # 限定合法划分。
         if split not in {"train", "val", "test"}:
@@ -353,14 +354,14 @@ class ISICDataset(data.Dataset):
                     # 50% 概率在 ±90 度范围旋转。
                     A.Rotate(
                         # 最大角度绝对值。
-                        limit=90,
+                        limit=aug_rotation_limit,
                         # 应用概率。
-                        p=0.5,
+                        p=aug_rotate_prob,
                     ),
                     # 50% 垂直翻转。
-                    A.VerticalFlip(p=0.5),
+                    A.VerticalFlip(p=aug_vertical_flip_prob),
                     # 50% 水平翻转。
-                    A.HorizontalFlip(p=0.5),
+                    A.HorizontalFlip(p=aug_horizontal_flip_prob),
                 ]
             )
 
@@ -588,6 +589,7 @@ def get_loader(
         color_image=True,
         # DataLoader 主随机种子。
         seed=2222,
+        aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 创建严格图像/掩膜 ID 配对的数据集。
     dataset = ISICDataset(
@@ -599,6 +601,10 @@ def get_loader(
         trainsize=trainsize,
         # 增强开关。
         augmentation=augmentation,
+        aug_rotation_limit=aug_rotation_limit,
+        aug_rotate_prob=aug_rotate_prob,
+        aug_vertical_flip_prob=aug_vertical_flip_prob,
+        aug_horizontal_flip_prob=aug_horizontal_flip_prob,
         # 数据划分。
         split=split,
         # RGB 模式。
