@@ -6,7 +6,6 @@ import unittest
 import torch
 from lib.networks import EMCADNet
 from lib.research_runtime import add_research_args, attach_research
-from lib.research_variant import FIRST, SECOND
 
 
 class EMCADRegression(unittest.TestCase):
@@ -21,7 +20,7 @@ class EMCADRegression(unittest.TestCase):
         for a, b in ((0,0), (1,0), (0,1), (1,1)):
             p = argparse.ArgumentParser()
             add_research_args(p)
-            args = p.parse_args(["--"+FIRST,str(a),"--"+SECOND,str(b)])
+            args = p.parse_args(["--module1",str(a),"--module2",str(b)])
             model = EMCADNet(num_classes=9, encoder="pvt_v2_b0", pretrain=False, activation="relu6")
             model.load_state_dict(state, strict=True)
             model = attach_research(model, args).eval()

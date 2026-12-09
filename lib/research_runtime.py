@@ -14,8 +14,9 @@ def stages(value):
 
 
 def options():
+    yield "module1", int, 0
+    yield "module2", int, 0
     for flag, default_stages in ((FIRST, "1,2,3"), (SECOND, "1,2")):
-        yield flag, int, 0
         yield flag + "_stages", str, default_stages
         yield flag + "_gain", float, 0.1
         yield flag + "_window", int, 3
@@ -25,22 +26,16 @@ def options():
 def add_research_args(parser, testing=False):
     for name, typ, default in options():
         kwargs = {"type": typ, "default": None if testing else default}
-        if name in (FIRST, SECOND):
+        if name in ("module1", "module2"):
             kwargs["choices"] = [0, 1]
-        # 统一 CLI 开关；内部 dest 保留原名，兼容旧权重配置。
-        if name == FIRST:
-            parser.add_argument("--module1", "--" + name, dest=name, **kwargs)
-        elif name == SECOND:
-            parser.add_argument("--module2", "--" + name, dest=name, **kwargs)
-        else:
-            parser.add_argument("--" + name, **kwargs)
+        parser.add_argument("--" + name, **kwargs)
 
 
 def validate(args):
-    for flag in (FIRST, SECOND):
-        enabled = getattr(args, flag, 0)
+    for switch, flag in (("module1", FIRST), ("module2", SECOND)):
+        enabled = getattr(args, switch)
         if enabled not in (0, 1):
-            raise ValueError(flag + " must be 0 or 1")
+            raise ValueError(switch + " must be 0 or 1")
         if enabled:
             stages(getattr(args, flag + "_stages"))
             gain = getattr(args, flag + "_gain")
@@ -53,12 +48,11 @@ def validate(args):
 
 def tag(args):
     return {(0, 0): "baseline", (1, 0): "module_a_" + FIRST, (0, 1): "module_b_" + SECOND,
-            (1, 1): "module_ab_" + FIRST + "_" + SECOND}[(getattr(args, FIRST), getattr(args, SECOND))]
+            (1, 1): "module_ab_" + FIRST + "_" + SECOND}[(args.module1, args.module2)]
 
 
 def finalize_train(args):
     validate(args)
-    args.module1, args.module2 = getattr(args, FIRST), getattr(args, SECOND)
     args.research_id = RESEARCH_ID
     args.research_tag = tag(args)
     # Shell 已预留独立目录。直接 Python 启动时也隔离；各数据集包装器可能再设默认输出根。
@@ -72,14 +66,16 @@ def restore_research(args, config_path=None):
         saved = json.load(f)
     if saved.get("research_tag", "baseline") != "baseline" and saved.get("research_id") != RESEARCH_ID:
         raise ValueError("Checkpoint belongs to a different research branch: " + str(saved.get("research_id")))
+    for switch in ("module1", "module2"):
+        if switch not in saved:
+            raise ValueError("Checkpoint config missing required switch: " + switch)
     for name, typ, default in options():
-        value = saved.get(name, default)
+        value = saved[name] if name in ("module1", "module2") else saved.get(name, default)
         explicit = getattr(args, name)
         if explicit is not None and explicit != value:
             raise ValueError("Checkpoint research option mismatch: " + name)
         setattr(args, name, value)
     validate(args)
-    args.module1, args.module2 = getattr(args, FIRST), getattr(args, SECOND)
     args.research_id = RESEARCH_ID
     args.research_tag = tag(args)
     print("[RESEARCH] restored:", args.research_tag, {name: getattr(args, name) for name, _, _ in options()})
@@ -106,18 +102,18 @@ class _RefineWrapper(nn.Module):
 
 
 def attach_research(model, args):
-    if not getattr(args, FIRST, 0) and not getattr(args, SECOND, 0):
+    if not args.module1 and not args.module2:
         return model
     validate(args)
     decoder = model.decoder
-    if getattr(args, FIRST, 0):
+    if args.module1:
         from lib.research_skip import SkipCorrection
         for level in stages(getattr(args, FIRST + "_stages")):
             channels = getattr(model, "out_head" + str(level)).in_channels
             name = "lgag" + str(level)
             setattr(decoder, name, _SkipWrapper(getattr(decoder, name),
                     SkipCorrection(channels, getattr(args, FIRST + "_gain"), getattr(args, FIRST + "_window"), getattr(args, FIRST + "_eps"))))
-    if getattr(args, SECOND, 0):
+    if args.module2:
         from lib.research_boundary import BoundaryRefinement
         for level in stages(getattr(args, SECOND + "_stages")):
             channels = getattr(model, "out_head" + str(level)).in_channels
