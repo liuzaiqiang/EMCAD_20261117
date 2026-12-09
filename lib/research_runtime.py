@@ -18,12 +18,14 @@ def options():
         yield flag, int, 0
         yield flag + "_stages", str, default_stages
         yield flag + "_gain", float, 0.1
+        yield flag + "_window", int, 3
+        yield flag + "_eps", float, 1e-4
 
 
 def add_research_args(parser, testing=False):
     for name, typ, default in options():
         kwargs = {"type": typ, "default": None if testing else default}
-        if typ is int:
+        if name in (FIRST, SECOND):
             kwargs["choices"] = [0, 1]
         parser.add_argument("--" + name, **kwargs)
 
@@ -38,6 +40,9 @@ def validate(args):
             gain = getattr(args, flag + "_gain")
             if not math.isfinite(gain) or not -1.0 < gain < 1.0:
                 raise ValueError(flag + "_gain must be finite and between -1 and 1")
+            window, eps = getattr(args, flag + "_window"), getattr(args, flag + "_eps")
+            if window < 3 or window % 2 != 1 or not math.isfinite(eps) or eps <= 0:
+                raise ValueError(flag + "_window must be odd >= 3; eps must be finite and positive")
 
 
 def tag(args):
@@ -103,12 +108,12 @@ def attach_research(model, args):
             channels = getattr(model, "out_head" + str(level)).in_channels
             name = "lgag" + str(level)
             setattr(decoder, name, _SkipWrapper(getattr(decoder, name),
-                    SkipCorrection(channels, getattr(args, FIRST + "_gain"))))
+                    SkipCorrection(channels, getattr(args, FIRST + "_gain"), getattr(args, FIRST + "_window"), getattr(args, FIRST + "_eps"))))
     if getattr(args, SECOND, 0):
         from lib.research_boundary import BoundaryRefinement
         for level in stages(getattr(args, SECOND + "_stages")):
             channels = getattr(model, "out_head" + str(level)).in_channels
             name = "mscb" + str(level)
             setattr(decoder, name, _RefineWrapper(getattr(decoder, name),
-                    BoundaryRefinement(channels, getattr(args, SECOND + "_gain"))))
+                    BoundaryRefinement(channels, getattr(args, SECOND + "_gain"), getattr(args, SECOND + "_window"), getattr(args, SECOND + "_eps"))))
     return model
