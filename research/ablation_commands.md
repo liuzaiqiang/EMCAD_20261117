@@ -1,6 +1,6 @@
 # 四种消融启动命令
 
-本分支固定映射：`module1` = `fxyzjz`，`module2` = `dsccxf`。默认均为 0；旧开关兼容，专属超参数名称不变。Python 直接启动用 `--module1 1 --module2 1`。
+本分支固定映射：`module1` = `fxyzjz`，`module2` = `dsccxf`。默认均为 0；仅使用这两个开关，专属超参数名称不变。Python 直接启动用 `--module1 1 --module2 1`。
 
 从项目根运行，先 `mkdir -p logs`。以下保留本分支所有其他训练默认超参数；三个独立种子为示例，允许重复。
 
