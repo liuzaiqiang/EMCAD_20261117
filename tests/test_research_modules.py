@@ -101,17 +101,20 @@ class ResearchTests(unittest.TestCase):
             reloaded.load_state_dict(torch.load(buf, map_location="cpu"), strict=True)
             self.assertTrue(torch.equal(model.eval()(inp), reloaded.eval()(inp)))
 
-    def test_unified_switch_aliases(self):
+    def test_unified_switches(self):
         parser = argparse.ArgumentParser()
         add_research_args(parser)
         for a, b in ((0, 0), (1, 0), (0, 1), (1, 1)):
             new = parser.parse_args(["--module1", str(a), "--module2", str(b)])
-            old = parser.parse_args(["--" + FIRST, str(a), "--" + SECOND, str(b)])
-            self.assertEqual(vars(new), vars(old))
+            self.assertNotIn(FIRST, vars(new))
+            self.assertNotIn(SECOND, vars(new))
             finalize_train(new)
             self.assertEqual((new.module1, new.module2), (a, b))
         default = parser.parse_args([])
-        self.assertEqual((getattr(default, FIRST), getattr(default, SECOND)), (0, 0))
+        self.assertEqual((default.module1, default.module2), (0, 0))
+        for legacy in (FIRST, SECOND):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(["--" + legacy, "1"])
 
     def test_config_restore(self):
         with tempfile.TemporaryDirectory() as d:
@@ -122,10 +125,15 @@ class ResearchTests(unittest.TestCase):
             add_research_args(parser, testing=True)
             args = parser.parse_args([])
             restore_research(args)
-            self.assertEqual(getattr(args, FIRST), 1)
-            self.assertEqual(getattr(args, SECOND), 0)
+            self.assertEqual(args.module1, 1)
+            self.assertEqual(args.module2, 0)
             with self.assertRaises(ValueError):
                 restore_research(parser.parse_args(["--module1", "0"]))
+            saved = vars(args_for(1, 0)).copy()
+            del saved["module1"]
+            path.write_text(json.dumps(saved), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing required switch: module1"):
+                restore_research(parser.parse_args([]))
 
 
 if __name__ == "__main__":
