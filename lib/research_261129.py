@@ -40,6 +40,12 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    if args.research_flags['PixelReliability']:
+        from lib.pixel_reliability import fusion_options_from_env
+        args.pixel_fusion_options = fusion_options_from_env()
+    else:
+        args.pixel_fusion_options = {}
+    print('PIXEL_FUSION_OPTIONS '+json.dumps(args.pixel_fusion_options, sort_keys=True))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
