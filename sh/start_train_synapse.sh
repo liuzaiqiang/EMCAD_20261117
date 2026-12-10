@@ -11,6 +11,7 @@ export MODEL_TRACE="${MODEL_TRACE:-1}"
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
+export PIXELRELIABILITY_ENABLED="${PIXELRELIABILITY_ENABLED:-1}"  # 像素级可靠性融合：0关闭，1开启
 
 
 
@@ -18,6 +19,10 @@ export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
+esac
+case "${PIXELRELIABILITY_ENABLED}" in
+  0|1) ;;
+  *) echo "[ERROR] PIXELRELIABILITY_ENABLED 只能为0或1，当前值：${PIXELRELIABILITY_ENABLED}" >&2; exit 2 ;;
 esac
 # ================================================================
 
@@ -188,7 +193,7 @@ OVERRIDE_FLAGS=()
 PARAM_NAMES=(
   WEIGHT_DECAY CE_WEIGHT DICE_WEIGHT Z_SPACING MAX_ITERATIONS
   MODEL_TRACE
-  DYSAMPLE_ENABLED
+  DYSAMPLE_ENABLED PIXELRELIABILITY_ENABLED
   CONDA_BASE CONDA_ENV_PREFIX PYTHON_BIN PYTHONNOUSERSITE
   PROJECT_DIR CUDA_VISIBLE_DEVICES
   DATASET TS RAND RUN_ID RUN_DIR

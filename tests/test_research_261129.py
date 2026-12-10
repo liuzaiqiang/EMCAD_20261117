@@ -21,7 +21,7 @@ class ResearchSmoke(unittest.TestCase):
         torch.set_num_threads(1)
         for classes in (1,4,9):
             for enabled in (0,1):
-                flags = {"DySample": enabled}
+                flags = {"DySample": enabled, "PixelReliability": 0}
                 m = EMCADNet(num_classes=classes,encoder="pvt_v2_b0",pretrain=False,research_flags=flags)
                 x = torch.randn(2,1 if classes>1 else 3,64,64)
                 out = m(x,mode="train")

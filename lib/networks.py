@@ -218,8 +218,13 @@ class EMCADNet(nn.Module):
         self.out_head1 = nn.Conv2d(channels[3], num_classes, 1)
         from lib.research_261129 import ResearchPair, validate_flags
         self.research_flags = validate_flags(research_flags)
-        if any(self.research_flags.values()):
+        if self.research_flags["DySample"]:
             self.research_pair = ResearchPair(channels, num_classes, self.research_flags)
+        if self.research_flags["PixelReliability"]:
+            from lib.pixel_reliability import PixelReliabilityFusion
+            # 不改变共享骨干、预测头、动态上采样的初始化随机序列。
+            with torch.random.fork_rng(devices=[]):
+                self.pixel_reliability = PixelReliabilityFusion(num_classes)
 
     # ------------------------------ forward 契约 ------------------------------
     # 输入：四维 PyTorch 图像张量 x=[B,C,H,W]。代码专门适配 C=1，骨干原生适配 C=3。
@@ -274,7 +279,11 @@ class EMCADNet(nn.Module):
         p1 = F.interpolate(p1, scale_factor=4, mode='bilinear')
 
         # 论文第5页 Sec.3.3 把最后解码阶段称为 p4；本代码按反方向编号，外部推理实际取返回列表 P[-1]，即这里的 p1。
-        return [p4, p3, p2, p1]
+        outputs = [p4, p3, p2, p1]
+        # 原有四个头不变；最后一个输出供现有训练、验证和测试使用。
+        if hasattr(self, 'pixel_reliability'):
+            outputs[-1] = self.pixel_reliability(outputs)
+        return outputs
 
 
 # 直接运行本文件时执行一个 GPU 形状检查；被训练脚本 import 时不会进入该分支。
