@@ -234,7 +234,7 @@ class EMCADNet(nn.Module):
     # 调用 model.eval()、torch.no_grad() 以及选择最终预测头，仍由测试脚本负责。
     # -------------------------------------------------------------------------
     # 输入 x 约定为 (B,C,H,W)；mode 当前不改变返回值，训练策略由外部 trainer 决定。
-    def forward(self, x, mode='test'):
+    def forward(self, x, mode='test', return_reliability_aux=False):
         # 只在 C=1 时使用可学习适配器；已经是 RGB/C=3 时直接送入编码器。
         if x.size()[1] == 1:
             # (B,1,H,W) -> (B,3,H,W)，空间尺寸保持不变。
@@ -281,9 +281,13 @@ class EMCADNet(nn.Module):
         # 论文第5页 Sec.3.3 把最后解码阶段称为 p4；本代码按反方向编号，外部推理实际取返回列表 P[-1]，即这里的 p1。
         outputs = [p4, p3, p2, p1]
         # 原有四个头不变；最后一个输出供现有训练、验证和测试使用。
+        aux = {}
         if hasattr(self, 'pixel_reliability'):
-            outputs[-1] = self.pixel_reliability(outputs)
-        return outputs
+            if return_reliability_aux:
+                outputs[-1], aux = self.pixel_reliability(outputs, return_aux=True)
+            else:
+                outputs[-1] = self.pixel_reliability(outputs)
+        return (outputs, aux) if return_reliability_aux else outputs
 
 
 # 直接运行本文件时执行一个 GPU 形状检查；被训练脚本 import 时不会进入该分支。

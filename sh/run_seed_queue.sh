@@ -31,6 +31,7 @@ set -euo pipefail
 # 需要整条队列统一覆盖时，取消注释并设置0或1；也可在启动命令前传环境变量。
 # export DYSAMPLE_ENABLED=1  # 动态上采样：0关闭，1开启
 # export PIXELRELIABILITY_ENABLED=1  # 像素级可靠性融合：0关闭，1开启
+# export RELIABILITY_LOSS_WEIGHT=0.1  # reliability quality supervision
 # ====================================================================
 
 

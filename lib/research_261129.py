@@ -40,6 +40,13 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    args.reliability_loss_weight = 0.0
+    if args.research_flags["PixelReliability"]:
+        value = float(os.environ.get("RELIABILITY_LOSS_WEIGHT", "0.1"))
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError("RELIABILITY_LOSS_WEIGHT must be finite and in [0, 1]")
+        args.reliability_loss_weight = value
+    print("RELIABILITY_LOSS_WEIGHT", args.reliability_loss_weight)
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):

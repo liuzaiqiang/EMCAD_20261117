@@ -2,7 +2,7 @@
 import unittest
 import torch
 from lib.networks import EMCADNet
-from lib.pixel_reliability import PixelReliabilityFusion
+from lib.pixel_reliability import PixelReliabilityFusion, reliability_loss, train_forward
 
 class PixelFusionTests(unittest.TestCase):
     def test_binary_multiclass(self):
@@ -24,6 +24,22 @@ class PixelFusionTests(unittest.TestCase):
                         torch.testing.assert_close(actual.sigmoid(),same[0].sigmoid(),atol=2e-6,rtol=1e-5)
                     else:
                         torch.testing.assert_close(actual.softmax(1),same[0].softmax(1),atol=2e-6,rtol=1e-5)
+
+    def test_supervised_quality(self):
+        for k in (1, 4, 9):
+            m = PixelReliabilityFusion(k)
+            xs = [torch.randn(2, k, 9, 11, requires_grad=True) for _ in range(4)]
+            out, aux = m(xs, return_aux=True)
+            target = torch.randint(0, max(k, 2), (2, 9, 11))
+            loss = reliability_loss(aux, target)
+            self.assertTrue(torch.isfinite(loss))
+            loss.backward()
+            # Detached target/evidence: only the scorer gets quality-loss gradients.
+            self.assertTrue(all(x.grad is None for x in xs))
+            self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all()
+                                for p in m.reliability.parameters()))
+            with torch.no_grad():
+                torch.testing.assert_close(out, m(xs), atol=0, rtol=0)
 
     def test_four_modes(self):
         torch.set_num_threads(1)

@@ -68,7 +68,7 @@ class PixelReliabilityFusion(nn.Module):
                 uncertainty.append(h)
             return cues, uncertainty[-1]
 
-    def forward(self, logits):
+    def forward(self, logits, return_aux=False):
         if len(logits) != 4 or any(z.ndim != 4 or z.shape != logits[-1].shape
                                   for z in logits):
             raise ValueError("expected four aligned NCHW logits")
@@ -81,15 +81,58 @@ class PixelReliabilityFusion(nn.Module):
             # Fixed confidence/peer agreement plus learned joint cue correction.
             learned = self.reliability(x.to(self.reliability[0].weight.dtype)).float()
             scores.append(learned + x[:, :1] + x[:, 1:2] + self.scale_prior[i])
-        weights = torch.cat(scores, 1).softmax(1)
+        scores = torch.cat(scores, 1)
+        weights = scores.softmax(1)
+        quality = scores.sigmoid()
+        advantage = (weights * quality).sum(1, keepdim=True) - quality[:, 3:4]
         mixture = sum(weights[:, i:i+1] * p for i, p in enumerate(probabilities))
         # Fine-head correction is stronger at uncertain pixels but never exceeds
         # 50%. A nonzero floor allows correction of confidently wrong predictions.
-        alpha = 0.5 * self.mix_logit.sigmoid() * (0.25 + 0.75 * anchor_entropy)
+        alpha = 0.5 * (self.mix_logit + 4.0 * advantage).sigmoid() * (0.25 + 0.75 * anchor_entropy)
         fused = (1-alpha) * probabilities[-1] + alpha * mixture
         if self.num_classes == 1:
             p = fused[:, 1:2].clamp(1e-6, 1-1e-6)
             out = torch.logit(p)
         else:
             out = fused.clamp_min(1e-7).log()
-        return out.to(logits[-1].dtype)
+        out = out.to(logits[-1].dtype)
+        if return_aux:
+            return out, {"quality_logits": scores, "head_probabilities": torch.stack([p.detach() for p in probabilities], dim=1)}
+        return out
+
+
+def reliability_loss(aux, target):
+    """Fit head quality to its detached true-class probability.
+
+    Labels are only used during training. Boundaries receive at most twice
+    the interior weight; this is a proxy, not a direct HD95 loss.
+    """
+    scores, probs = aux["quality_logits"], aux["head_probabilities"]
+    if target.ndim == 4 and target.shape[1] == 1:
+        target = target[:, 0]
+    if target.ndim != 3 or target.shape[-2:] != scores.shape[-2:]:
+        raise ValueError("Target must be BHW or B1HW and match output resolution")
+    with torch.no_grad():
+        classes = probs.shape[2]
+        if classes == 2:
+            fg = target.float().clamp(0, 1)
+            label = torch.stack((1-fg, fg), dim=1)
+        else:
+            label = F.one_hot(target.long(), classes).permute(0, 3, 1, 2).float()
+        correctness = (probs * label[:, None]).sum(2).clamp(0, 1)
+        boundary = (F.max_pool2d(label, 3, 1, 1) +
+                    F.max_pool2d(-label, 3, 1, 1)).amax(1, keepdim=True)
+        weight = 1 + boundary.clamp(0, 1)
+    loss = F.binary_cross_entropy_with_logits(scores.float(), correctness, reduction="none")
+    return (loss * weight).sum() / (weight.sum().clamp_min(1) * 4)
+
+
+def train_forward(model, images):
+    raw = model.module if hasattr(model, "module") else model
+    if hasattr(raw, "pixel_reliability"):
+        return model(images, mode="train", return_reliability_aux=True)
+    return model(images, mode="train"), {}
+
+
+def add_reliability_loss(loss, aux, target, weight):
+    return loss + weight * reliability_loss(aux, target) if aux and weight else loss

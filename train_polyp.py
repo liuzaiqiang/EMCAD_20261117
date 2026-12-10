@@ -960,7 +960,8 @@ def main():
                     with autocast(
                             enabled=scaler.is_enabled()
                     ):
-                        outputs = model(scaled_images, mode='train')
+                        from lib.pixel_reliability import train_forward, add_reliability_loss
+                        outputs, reliability_aux = train_forward(model, scaled_images)
 
                         loss = supervised_structure_loss(
                             outputs,
@@ -968,6 +969,7 @@ def main():
                             args.supervision,
                         )
 
+                    loss = add_reliability_loss(loss, reliability_aux, scaled_masks, args.reliability_loss_weight)
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
 

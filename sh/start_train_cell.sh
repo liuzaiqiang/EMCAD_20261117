@@ -22,6 +22,7 @@ export MODEL_TRACE="${MODEL_TRACE:-0}"
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
 export PIXELRELIABILITY_ENABLED="${PIXELRELIABILITY_ENABLED:-1}"  # 像素级可靠性融合：0关闭，1开启
+export RELIABILITY_LOSS_WEIGHT="${RELIABILITY_LOSS_WEIGHT:-0.1}"  # 可靠性监督权重
 
 
 
