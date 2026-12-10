@@ -28,7 +28,7 @@ esac
 # ================================================================
 
 # 本次实验要验证的目的；Cell 启动器会复用这里的日志逻辑。
-RUN_PURPOSE="${RUN_PURPOSE:-动态采样坐标学习 + 困难点选择与残差修正 下的polyp系列数据集验证}"
+RUN_PURPOSE="${RUN_PURPOSE:-内容感知动态上采样 + 像素级可靠性融合 下的polyp系列数据集验证}"
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
