@@ -14,7 +14,7 @@ export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，
 
 
 
-# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+# 0=原始 EMCAD；1=EMCAD + 内容感知动态上采样。
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
@@ -22,7 +22,7 @@ esac
 # ================================================================
 
 # 本次实验要验证的目的；也可在启动命令前用 RUN_PURPOSE=... 覆盖。
-RUN_PURPOSE="${RUN_PURPOSE:-动态采样坐标学习 + 困难点选择与残差修正 下的全套验证Synapse数据集}"
+RUN_PURPOSE="${RUN_PURPOSE:-内容感知动态采样上采样 下的全套验证Synapse数据集}"
 
 
 # 默认使用 GPU 0；连续队列也可通过 CUDA_DEVICE 覆盖，供启动器之间统一选卡。

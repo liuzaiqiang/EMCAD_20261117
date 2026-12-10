@@ -14,7 +14,7 @@ export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，
 export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE:-0}"
 
 
-# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+# 0=原始 EMCAD；1=EMCAD + 内容感知动态上采样。
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
@@ -22,7 +22,7 @@ esac
 # ================================================================
 
 # 本次实验要验证的目的；Cell 启动器会复用这里的日志逻辑。
-RUN_PURPOSE="${RUN_PURPOSE:-动态采样坐标学习 + 困难点选择与残差修正 下的polyp系列数据集验证}"
+RUN_PURPOSE="${RUN_PURPOSE:-内容感知动态采样上采样 下的polyp系列数据集验证}"
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

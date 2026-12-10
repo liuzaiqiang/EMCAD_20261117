@@ -33,7 +33,7 @@ CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-${CONDA_BASE}/envs/sld_emcad}"
 #CONDA_ENV_PREFIX="${CONDA_ENV_PREFIX:-/root/miniconda3/envs/sld_emcad}"
 
 
-# 00=基线；10=仅第一个模块；01=仅第二个模块；11=两个模块。
+# 0=原始 EMCAD；1=EMCAD + 内容感知动态上采样。
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
