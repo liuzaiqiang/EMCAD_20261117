@@ -960,8 +960,7 @@ def main():
                     with autocast(
                             enabled=scaler.is_enabled()
                     ):
-                        from lib.research_261129 import train_forward, add_auxiliary_loss
-                        outputs, research_aux = train_forward(model, scaled_images)
+                        outputs = model(scaled_images, mode='train')
 
                         loss = supervised_structure_loss(
                             outputs,
@@ -969,7 +968,6 @@ def main():
                             args.supervision,
                         )
 
-                    loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
 

@@ -1,2 +1,2 @@
-# Research pair for 261129_DySampledtscy_PointRendkndxh
-PAIR = ("DySample", "PointRend")
+# Single research module: content-aware dynamic sampling.
+PAIR = ("DySample",)

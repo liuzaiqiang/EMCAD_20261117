@@ -21,7 +21,6 @@ export MODEL_TRACE="${MODEL_TRACE:-0}"
 # ==================== 创新模块开关（消融实验） ====================
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
-export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
 
 
 
@@ -29,10 +28,6 @@ export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭�
 case "${DYSAMPLE_ENABLED}" in
   0|1) ;;
   *) echo "[ERROR] DYSAMPLE_ENABLED 只能为0或1，当前值：${DYSAMPLE_ENABLED}" >&2; exit 2 ;;
-esac
-case "${POINTREND_ENABLED}" in
-  0|1) ;;
-  *) echo "[ERROR] POINTREND_ENABLED 只能为0或1，当前值：${POINTREND_ENABLED}" >&2; exit 2 ;;
 esac
 # ================================================================
 
