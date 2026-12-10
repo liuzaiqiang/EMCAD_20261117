@@ -137,7 +137,7 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 parser.add_argument('--num_workers', type=int, default=0)
 parser.add_argument('--z_spacing', type=float, default=1)
 args = parser.parse_args()
-from lib.research_261129 import checkpoint_flags
+from lib.research_261129 import checkpoint_flags, checkpoint_fusion_options
 if not args.train_config:
     args.train_config = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), 'config.json')
 
@@ -149,6 +149,7 @@ if args.train_config:
     with open(args.train_config, 'r', encoding='utf-8') as config_stream:
         training_config = json.load(config_stream)
     args.research_flags = checkpoint_flags(training_config)
+    args.pixel_fusion_options = checkpoint_fusion_options(training_config, args.research_flags)
     if training_config.get('dataset', 'Synapse') != 'Synapse':
         raise ValueError('The selected training config is not for Synapse: {}'.format(args.train_config))
     config_keys_to_restore = (
@@ -335,7 +336,7 @@ if __name__ == "__main__":
     model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
-                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir, research_flags=args.research_flags)
+                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir, research_flags=args.research_flags, pixel_fusion_options=args.pixel_fusion_options)
     # 把模型移到默认 GPU；本测试入口没有 CPU 回退。
     model.cuda()
 

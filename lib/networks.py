@@ -62,7 +62,7 @@ class EMCADNet(nn.Module):
     # --------------------------------------------------------------------------
     # num_classes 决定每个输出头的通道；其余参数控制 EMCAD 消融配置和编码器选择。
     def __init__(self, num_classes=1, kernel_sizes=[1, 3, 5], expansion_factor=2, dw_parallel=True, add=True, lgag_ks=3,
-                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR, research_flags=None):
+                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR, research_flags=None, pixel_fusion_options=None):
         # 初始化 nn.Module，使后续赋值的子模块和参数被 PyTorch 正确注册。
         super(EMCADNet, self).__init__()
         # conv block to convert single channel to 3 channels
@@ -224,7 +224,7 @@ class EMCADNet(nn.Module):
             from lib.pixel_reliability import PixelReliabilityFusion
             # Fusion initialization must not change the inherited model RNG.
             with torch.random.fork_rng(devices=[]):
-                self.pixel_reliability = PixelReliabilityFusion(num_classes)
+                self.pixel_reliability = PixelReliabilityFusion(num_classes, options=pixel_fusion_options)
 
     # ------------------------------ forward 契约 ------------------------------
     # 输入：四维 PyTorch 图像张量 x=[B,C,H,W]。代码专门适配 C=1，骨干原生适配 C=3。

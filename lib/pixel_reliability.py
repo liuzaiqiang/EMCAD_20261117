@@ -13,14 +13,24 @@ OPTION_SPECS = {
 }
 
 
-def fusion_options_from_env():
+FUSION_VARIANT = "dual_band_v1"
+
+
+def validate_fusion_options(values):
+    if not isinstance(values, dict) or set(values) != set(OPTION_SPECS):
+        raise ValueError("Fusion options missing or belong to another variant")
     options = {}
-    for name, (default, lo, hi) in OPTION_SPECS.items():
-        raw = float(os.environ.get(name, str(default)))
+    for name, (_, lo, hi) in OPTION_SPECS.items():
+        raw = float(values[name])
         if not math.isfinite(raw) or not lo <= raw <= hi:
             raise ValueError(f"{name} must be finite and in [{lo}, {hi}]")
         options[name] = raw
     return options
+
+
+def fusion_options_from_env():
+    return validate_fusion_options({name: os.environ.get(name, str(spec[0]))
+                                    for name, spec in OPTION_SPECS.items()})
 
 
 def resize(x, size):
@@ -56,14 +66,14 @@ def add_correction(fine, delta):
 
 class PixelReliabilityFusion(nn.Module):
     """Dual-band, independently routed structure/detail logit correction."""
-    def __init__(self, num_classes):
+    def __init__(self, num_classes, options=None):
         super().__init__()
         self.num_classes = int(num_classes)
         self.structure_score = small_scorer(3)
         self.detail_score = small_scorer(3)
         self.structure_prior = nn.Parameter(torch.tensor([-0.1, 0., 0.1, 0.4]))
         self.detail_prior = nn.Parameter(torch.tensor([-0.6, -0.3, 0., 0.8]))
-        opts = fusion_options_from_env()
+        opts = fusion_options_from_env() if options is None else validate_fusion_options(options)
         # Persistent buffers make inference use the trained configuration after
         # strict checkpoint loading, independent of launch environment defaults.
         self.register_buffer("structure_strength", torch.tensor(opts["FUSION_STRENGTH"]))
@@ -94,8 +104,8 @@ class PixelReliabilityFusion(nn.Module):
                 contrast = amp/(amp+l.abs().mean(1,keepdim=True)+1e-4)
                 sc.append(torch.cat((confidence,agreement,stability),1))
                 dc.append(torch.cat((confidence,detail_agreement,contrast),1))
-        sl = torch.cat([self.structure_score(c).float()+c[:,1:2] for c in sc],1)
-        sh = torch.cat([self.detail_score(c).float()+c[:,1:2] for c in dc],1)
+        sl = torch.cat([self.structure_score(c.to(self.structure_score[0].weight.dtype)).float()+c[:,1:2] for c in sc],1)
+        sh = torch.cat([self.detail_score(c.to(self.detail_score[0].weight.dtype)).float()+c[:,1:2] for c in dc],1)
         wl = ((sl+self.structure_prior.float()[None,:,None,None])/self.band_temperature).softmax(1)
         wh = ((sh+self.detail_prior.float()[None,:,None,None])/self.band_temperature).softmax(1)
         dl = sum(wl[:,i:i+1]*(low[i]-low[-1]) for i in range(3))
