@@ -13,14 +13,24 @@ OPTION_SPECS = {
 }
 
 
-def fusion_options_from_env():
+FUSION_VARIANT = "class_pairwise_v2"
+
+
+def validate_fusion_options(values):
+    if not isinstance(values, dict) or set(values) != set(OPTION_SPECS):
+        raise ValueError("Fusion options missing or belong to another variant")
     options = {}
-    for name, (default, lo, hi) in OPTION_SPECS.items():
-        raw = float(os.environ.get(name, str(default)))
+    for name, (_, lo, hi) in OPTION_SPECS.items():
+        raw = float(values[name])
         if not math.isfinite(raw) or not lo <= raw <= hi:
             raise ValueError(f"{name} must be finite and in [{lo}, {hi}]")
         options[name] = raw
     return options
+
+
+def fusion_options_from_env():
+    return validate_fusion_options({name: os.environ.get(name, str(spec[0]))
+                                    for name, spec in OPTION_SPECS.items()})
 
 
 def resize(x, size):
@@ -56,13 +66,13 @@ def add_correction(fine, delta):
 
 class PixelReliabilityFusion(nn.Module):
     """Class-conditioned pairwise tournament with conflict-limited logit fusion."""
-    def __init__(self, num_classes):
+    def __init__(self, num_classes, options=None):
         super().__init__()
         self.num_classes = int(num_classes)
         self.pair_score = small_scorer(4)
         self.class_prior = nn.Parameter(torch.tensor([-0.3,-0.1,0.1,0.5])[:,None]
                                         .repeat(1,self.num_classes))
-        opts = fusion_options_from_env()
+        opts = fusion_options_from_env() if options is None else validate_fusion_options(options)
         self.register_buffer("competition_strength", torch.tensor(opts["FUSION_STRENGTH"]))
         self.register_buffer("conflict_penalty", torch.tensor(opts["FUSION_CONFLICT_PENALTY"]))
         self.register_buffer("competition_temperature", torch.tensor(opts["FUSION_TEMPERATURE"]))
@@ -89,7 +99,7 @@ class PixelReliabilityFusion(nn.Module):
                                     (p[i]-p[j]).abs()),2)
                 direct = cues.reshape(b*k,4,h,w)
                 reverse = torch.cat((-direct[:,:3],direct[:,3:]),1)
-                vote = (self.pair_score(direct).float()-self.pair_score(reverse).float()
+                vote = (self.pair_score(direct.to(self.pair_score[0].weight.dtype)).float()-self.pair_score(reverse.to(self.pair_score[0].weight.dtype)).float()
                         ).tanh().reshape(b,k,h,w)
                 # Confidence differences alone cannot decide ties: local
                 # agreement and the learned pair comparator also contribute.

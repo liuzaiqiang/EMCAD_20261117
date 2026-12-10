@@ -41,15 +41,26 @@ def validate_flags(flags):
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
     if args.research_flags['PixelReliability']:
-        from lib.pixel_reliability import fusion_options_from_env
+        from lib.pixel_reliability import fusion_options_from_env, FUSION_VARIANT
+        args.pixel_fusion_variant = FUSION_VARIANT
         args.pixel_fusion_options = fusion_options_from_env()
     else:
+        args.pixel_fusion_variant = None
         args.pixel_fusion_options = {}
     print('PIXEL_FUSION_OPTIONS '+json.dumps(args.pixel_fusion_options, sort_keys=True))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
     return validate_flags(config.get("research_flags",{name:0 for name in PAIR}))
+
+def checkpoint_fusion_options(config, flags):
+    if not flags["PixelReliability"]:
+        return None
+    from lib.pixel_reliability import validate_fusion_options, FUSION_VARIANT
+    if config.get("pixel_fusion_variant", FUSION_VARIANT) != FUSION_VARIANT:
+        raise ValueError("Checkpoint fusion variant does not match this branch")
+    return validate_fusion_options(config.get("pixel_fusion_options"))
+
 
 class DySample(nn.Module):
     """Grouped offsets from semantic and high-frequency proposals."""

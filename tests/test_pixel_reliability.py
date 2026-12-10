@@ -41,6 +41,20 @@ class PixelFusionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 PixelReliabilityFusion(9)
 
+    def test_explicit_checkpoint_config(self):
+        from lib.research_261129 import checkpoint_fusion_options
+        from lib.pixel_reliability import FUSION_VARIANT
+        opts = {name: (lo+hi)/2 for name, (_,lo,hi) in OPTION_SPECS.items()}
+        config = {"pixel_fusion_options": opts, "pixel_fusion_variant": FUSION_VARIANT}
+        flags = {"DySample": 1, "PixelReliability": 1}
+        with patch.dict(os.environ, {"FUSION_TEMPERATURE": "0"}):
+            restored = checkpoint_fusion_options(config, flags)
+            m = PixelReliabilityFusion(9, options=restored)
+        self.assertEqual(restored, opts)
+        self.assertTrue(all(torch.isfinite(b).all() for b in m.buffers()))
+        with self.assertRaises(ValueError):
+            checkpoint_fusion_options(dict(config, pixel_fusion_variant="wrong"), flags)
+
     def test_four_model_modes(self):
         torch.set_num_threads(1)
         for k in (1,4,9):

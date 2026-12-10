@@ -9,7 +9,7 @@ Attention to Scale (CVPR 2016), https://openaccess.thecvf.com/content_cvpr_2016/
 DySample attribution: Liu et al., ICCV 2023, https://openaccess.thecvf.com/content/ICCV2023/html/Liu_Learning_to_Upsample_by_Learning_to_Sample_ICCV_2023_paper.html . Retained parent adaptation unchanged. This is an independently implemented research candidate; no numeric novelty percentage, guaranteed Dice/HD95 improvement or exhaustive prior-art check. Test-set checkpoint selection protocol is inherited and must be disclosed.
 
 ## Parameters
-DYSAMPLE_ENABLED and PIXELRELIABILITY_ENABLED: 0/1. Disabled modules are not instantiated; fusion options ignored when off. Options validated at Python training startup, recorded in config.json and persistent buffers in enabled checkpoints. Strict checkpoint loading restores these numeric values; do not load checkpoints across distinct variants.
+DYSAMPLE_ENABLED and PIXELRELIABILITY_ENABLED: 0/1. Disabled modules are not instantiated; fusion options ignored when off. Options validated at Python training startup, recorded in config.json and persistent buffers in enabled checkpoints. Training passes the captured options explicitly to the model. Testing reconstructs the module from saved config.json options and strict checkpoint loading restores the numeric buffers; the environment cannot silently override the test configuration. New configs include pixel_fusion_variant; a different variant is rejected. Do not load checkpoints across variants.
 
 - FUSION_STRENGTH: default 0.6, range [0, 1]
 - FUSION_CONFLICT_PENALTY: default 0.5, range [0, 5]
