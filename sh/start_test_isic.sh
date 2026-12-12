@@ -134,6 +134,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # 将路径、阈值和RUN_ID追加到日志，方便复核本次评估配置。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_test_options.sh"
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
