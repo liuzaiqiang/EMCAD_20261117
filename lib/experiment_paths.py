@@ -48,6 +48,9 @@ def make_experiment_dir(args, family, output_root=None):
     if root.name.lower() == str(family).lower():
         root = root.parent
 
+    if hasattr(args, "module1") and hasattr(args, "module2"):
+        from lib.research_options import experiment_tag
+        root = root / experiment_tag(args)
     dataset = _value(args, "dataset_name", _value(args, "dataset", family))
     values = [
         ("dataset", dataset),
