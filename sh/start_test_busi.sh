@@ -139,6 +139,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_test_options.sh"
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
