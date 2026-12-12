@@ -145,7 +145,8 @@ done
 
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 TS="$(date +%F_%H%M%S)"
-RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/research_options.sh"
+RUN_ID="train_${MODULE_TAG}_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
 
 
 
@@ -161,17 +162,17 @@ esac
 
 
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
-  "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
+  "${OUTPUT_DIR}/${MODULE_TAG}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
-LOG_FILE="${LOG_DIR}/train_${DATASET}_encoder_${ENCODER}_imgSize_${IMG_SIZE}_supervision_${SUPERVISION}_bs_${BATCH_SIZE}_seed_${SEED}_lr_${BASE_LR}_maxepo_${MAX_EPOCHS}_ts_${TS}_RAND_${RAND}.log"
+LOG_FILE="${LOG_DIR}/train_${MODULE_TAG}_${DATASET}_encoder_${ENCODER}_imgSize_${IMG_SIZE}_supervision_${SUPERVISION}_bs_${BATCH_SIZE}_seed_${SEED}_lr_${BASE_LR}_maxepo_${MAX_EPOCHS}_ts_${TS}_RAND_${RAND}.log"
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${RESEARCH_ARGS[@]}")
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
 EXTRA_ARGS+=(--weight_decay "${WEIGHT_DECAY}")
 CE_WEIGHT="${CE_WEIGHT:-0.3}"
@@ -218,6 +219,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
+  module1 module2 MODULE1_WIDTH MODULE1_GAIN MODULE2_WINDOW MODULE2_GAIN MODULE_TAG
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
   DICE_SMOOTH
