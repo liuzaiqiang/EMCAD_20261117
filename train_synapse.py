@@ -28,7 +28,8 @@ import torch.nn as nn
 import torch.backends.cudnn as cudnn
 
 # EMCADNet 封装“编码器 + EMCAD 解码器 + 四个分割头”；结构细节在 lib/networks.py。
-from lib.networks import EMCADNet
+from lib.research_factory import build_research_model
+from lib.research_options import add_research_options, restore_research_options
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 from lib.experiment_paths import make_experiment_dir
@@ -124,6 +125,7 @@ parser.add_argument('--val_num_workers', type=int, default=None)
 parser.add_argument('--dice_smooth', type=float, default=1e-5)
 parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=1)
 add_optimizer_options(parser, add_scheduler=True)
+add_research_options(parser)
 args = parser.parse_args()
 if args.dice_smooth <= 0:
     raise ValueError('dice_smooth must be positive')
@@ -199,7 +201,7 @@ if __name__ == "__main__":
 
     # 创建完整分割网络：这些参数会继续传入 EMCAD 解码器，决定真正的模型结构。
     # 对 Synapse，num_classes=9，所以四个预测头各输出 9 通道原始 logits；这里不做 softmax。
-    model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
+    model = build_research_model(args, num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
                      encoder=args.encoder, pretrain=not args.no_pretrain, pretrained_dir=args.pretrained_dir)
