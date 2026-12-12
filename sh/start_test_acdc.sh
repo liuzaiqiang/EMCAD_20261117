@@ -89,6 +89,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # 将测试专属数据路径、推理批量和运行标识写入日志；模型配置由配置文件统一记录。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_test_options.sh"
 SAVE_NII="${SAVE_NII:-1}"
 case "${SAVE_NII}" in
   0|1) [[ "${SAVE_NII}" != "1" ]] || EXTRA_ARGS+=(--save_nii) ;;

@@ -15,6 +15,7 @@ from lib.pretrained_paths import DEFAULT_PVT_DIR
 
 # argparse 定义命令行接口。
 import argparse
+from lib.research_options import add_research_options, restore_research_options
 # csv 把每个验证病例、每个器官的 Dice 按 epoch 追加到表格。
 import csv
 # json 保存本次实验完整参数 config.json。
@@ -171,6 +172,7 @@ def parse_args():
     parser.add_argument('--dice_smooth', type=float, default=1e-5)
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
+    add_research_options(parser)
     args = parser.parse_args()
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
