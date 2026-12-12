@@ -96,6 +96,7 @@ EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_test_options.sh"
 SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
 case "${SAVE_VOLUMES}" in
   0|1) [[ "${SAVE_VOLUMES}" != "0" ]] || EXTRA_ARGS+=(--no-save-volumes) ;;
