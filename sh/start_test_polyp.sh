@@ -122,6 +122,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # 把实际解析后的路径写入日志；网络设置由检查点配置文件管理。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+source "${PROJECT_DIR}/sh/research_test_options.sh"
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
