@@ -47,7 +47,8 @@ from utils.dataset_synapse import Synapse_dataset
 from utils.utils import test_single_volume, check_synapse_png
 
 # EMCADNet 必须用与训练 checkpoint 一致的结构参数重新实例化。
-from lib.networks import EMCADNet
+from lib.research_factory import build_research_model
+from lib.research_options import add_research_options, restore_research_options
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 
@@ -136,6 +137,7 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
 parser.add_argument('--num_workers', type=int, default=0)
 parser.add_argument('--z_spacing', type=float, default=1.0)
+add_research_options(parser)
 args = parser.parse_args()
 if not args.train_config:
     args.train_config = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), 'config.json')
@@ -147,6 +149,7 @@ if args.train_config:
         raise FileNotFoundError('Training config not found: {}'.format(args.train_config))
     with open(args.train_config, 'r', encoding='utf-8') as config_stream:
         training_config = json.load(config_stream)
+    restore_research_options(args, training_config)
     if training_config.get('dataset', 'Synapse') != 'Synapse':
         raise ValueError('The selected training config is not for Synapse: {}'.format(args.train_config))
     config_keys_to_restore = (
@@ -326,7 +329,7 @@ if __name__ == "__main__":
     # 动态增加 z_spacing 属性。
     args.z_spacing = dataset_config[dataset_name]['z_spacing']
     # 按与 checkpoint 一致的结构构造空模型；num_classes=9 决定四个分割头通道数。
-    model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
+    model = build_research_model(args, num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
                      encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir)
