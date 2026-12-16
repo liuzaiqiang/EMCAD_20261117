@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import shutil
 import tempfile
+import time
 import uuid
 
 import numpy as np
@@ -16,11 +17,13 @@ from utils.checkpoint_stats import without_profiling_stats
 VERSION = 1
 LATEST = "resume_latest.pth"
 # Only run-location/initialization options may change; optimization settings may not.
-IGNORED = {"run_dir", "output_dir", "resume_from", "resume_save_every",
+IGNORED = {"run_dir", "output_dir", "resume_from", "resume_save_every", "resume_enabled",
            "checkpoint", "pretrained_dir", "no_pretrain"}
 
 
 def add_resume_options(parser):
+    parser.add_argument("--resume_enabled", type=int, choices=[0, 1], default=1,
+                        help="1: enable complete checkpoints and resume; 0: disable both")
     parser.add_argument("--resume_save_every", type=int, default=None,
                         help="positive epoch interval; default max(1, max_epochs // 4)")
     parser.add_argument("--resume_from", default=None,
@@ -28,6 +31,12 @@ def add_resume_options(parser):
 
 
 def configure_resume(args):
+    # Default 1 preserves behavior and compatibility with existing version-1 checkpoints.
+    args.resume_enabled = getattr(args, "resume_enabled", 1)
+    if args.resume_enabled not in (0, 1):
+        raise ValueError("--resume_enabled must be 0 or 1")
+    if not args.resume_enabled and args.resume_from:
+        raise ValueError("--resume_from requires --resume_enabled 1")
     if args.max_epochs < 1:
         raise ValueError("--max_epochs must be positive")
     if args.resume_save_every is None:
@@ -44,7 +53,7 @@ def configure_resume(args):
 
 
 def due(args, epoch):
-    return epoch % args.resume_save_every == 0 or epoch == args.max_epochs
+    return bool(args.resume_enabled) and (epoch % args.resume_save_every == 0 or epoch == args.max_epochs)
 
 
 def _sync_dir(path):
@@ -175,6 +184,8 @@ def save_resume(args, run_dir, epoch, global_step, model, optimizer, scheduler,
                 scaler, loaders, selection, writer=None):
     if not due(args, epoch):
         return
+    started = time.perf_counter()
+    logging.info("RESUME_SAVE_START epoch=%d global_step=%d", epoch, global_step)
     run_dir = Path(run_dir).resolve()
     if writer is not None:
         writer.flush()
@@ -199,7 +210,11 @@ def save_resume(args, run_dir, epoch, global_step, model, optimizer, scheduler,
                 shutil.rmtree(old)
             except OSError:
                 logging.warning("Could not remove old resume snapshot %s", old)
-    logging.info("RESUME_SAVED epoch=%d global_step=%d path=%s", epoch, global_step, run_dir / LATEST)
+    # End-to-end wall time: writer flush, snapshot, state collection, serialization
+    # (including GPU-to-CPU copies), fsync/replace and old snapshot cleanup.
+    elapsed = time.perf_counter() - started
+    logging.info("RESUME_SAVED epoch=%d global_step=%d elapsed_seconds=%.6f path=%s",
+                 epoch, global_step, elapsed, run_dir / LATEST)
     print("RESUME_CHECKPOINT=" + str(run_dir / LATEST), flush=True)
 
 
@@ -212,6 +227,11 @@ def _load_trusted(path):
 
 def restore_resume(args, run_dir, model, optimizer, scheduler, scaler, loaders):
     """Return (next 1-based epoch, global step, selection state). Never silently warm-start."""
+    logging.info("RESUME_CONFIG enabled=%d save_every=%d", args.resume_enabled, args.resume_save_every)
+    if not args.resume_enabled:
+        if args.resume_from:
+            raise ValueError("--resume_from requires --resume_enabled 1")
+        return 1, 0, {}
     if not args.resume_from:
         return 1, 0, {}
     source = Path(args.resume_from).resolve()

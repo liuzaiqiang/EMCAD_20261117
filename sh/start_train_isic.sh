@@ -183,6 +183,12 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
 # Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
+RESUME_ENABLED="${RESUME_ENABLED:-1}"
+[[ "${RESUME_ENABLED}" =~ ^[01]$ ]] || { echo "[ERROR] RESUME_ENABLED must be 0 or 1" >&2; exit 2; }
+if [[ "${RESUME_ENABLED}" == 0 && -n "${RESUME_FROM:-}" ]]; then
+  echo "[ERROR] RESUME_FROM requires RESUME_ENABLED=1" >&2; exit 2
+fi
+EXTRA_ARGS+=(--resume_enabled "${RESUME_ENABLED}")
 RESUME_SAVE_EVERY="${RESUME_SAVE_EVERY:-}"
 RESUME_FROM="${RESUME_FROM:-}"
 if [[ -n "${RESUME_SAVE_EVERY}" && ! "${RESUME_SAVE_EVERY}" =~ ^[1-9][0-9]*$ ]]; then
@@ -267,7 +273,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
-  RESUME_SAVE_EVERY RESUME_FROM
+  RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
   VAL_NUM_WORKERS

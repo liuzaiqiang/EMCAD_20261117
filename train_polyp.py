@@ -715,7 +715,7 @@ def main():
         color_image=not args.grayscale,
         # 随机种子。
         seed=args.seed,
-        persistent_workers=False,
+        persistent_workers=False if args.resume_enabled else None,
         # 只在 DSB18 显式启用时把实例文件夹传给通用二分类加载器。
         **({"merge_instance_masks": True} if args.merge_instance_masks else {}),
     )
@@ -754,7 +754,7 @@ def main():
         color_image=not args.grayscale,
         # 种子。
         seed=args.seed,
-        persistent_workers=False,
+        persistent_workers=False if args.resume_enabled else None,
         # 与训练集使用同一实例掩膜解释。
         **({"merge_instance_masks": True} if args.merge_instance_masks else {}),
     )

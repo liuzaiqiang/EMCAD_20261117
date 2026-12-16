@@ -173,6 +173,12 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
 # Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
+RESUME_ENABLED="${RESUME_ENABLED:-1}"
+[[ "${RESUME_ENABLED}" =~ ^[01]$ ]] || { echo "[ERROR] RESUME_ENABLED must be 0 or 1" >&2; exit 2; }
+if [[ "${RESUME_ENABLED}" == 0 && -n "${RESUME_FROM:-}" ]]; then
+  echo "[ERROR] RESUME_FROM requires RESUME_ENABLED=1" >&2; exit 2
+fi
+EXTRA_ARGS+=(--resume_enabled "${RESUME_ENABLED}")
 RESUME_SAVE_EVERY="${RESUME_SAVE_EVERY:-}"
 RESUME_FROM="${RESUME_FROM:-}"
 if [[ -n "${RESUME_SAVE_EVERY}" && ! "${RESUME_SAVE_EVERY}" =~ ^[1-9][0-9]*$ ]]; then
@@ -229,7 +235,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
-  RESUME_SAVE_EVERY RESUME_FROM
+  RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
   DICE_SMOOTH

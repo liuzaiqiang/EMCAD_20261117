@@ -1,5 +1,7 @@
 """CPU regression tests for full epoch-boundary restart (no medical data required)."""
 import copy
+import logging
+import re
 from pathlib import Path
 from types import SimpleNamespace
 import random
@@ -116,3 +118,44 @@ def test_bad_checkpoint_and_wrong_seed_rejected(tmp_path):
     with pytest.raises(ValueError, match="seed"):
         restore_resume(config(seed=22, resume_from=str(source / LATEST)), dest,
                        model, optimizer, scheduler, None, loaders)
+
+def test_disabled_resume_skips_all_io_even_final_epoch(tmp_path, caplog):
+    args = config(resume_enabled=0, resume_save_every=1)
+    assert not due(args, 1)
+    assert not due(args, args.max_epochs)
+    # No model, optimizer or writer: disabled path must not access any of them.
+    with caplog.at_level(logging.INFO):
+        assert restore_resume(args, tmp_path, None, None, None, None, {}) == (1, 0, {})
+        for epoch in range(1, args.max_epochs + 1):
+            save_resume(args, tmp_path, epoch, 0, None, None, None, None, {}, {})
+    assert list(tmp_path.iterdir()) == []
+    assert "RESUME_CONFIG enabled=0" in caplog.text
+    assert "RESUME_SAVE_START" not in caplog.text
+    assert "RESUME_SAVED" not in caplog.text
+    with pytest.raises(ValueError, match="requires"):
+        config(resume_enabled=0, resume_from="some_checkpoint.pth")
+    with pytest.raises(ValueError, match="0 or 1"):
+        config(resume_enabled=2)
+
+
+def test_save_timing_and_legacy_config_compatibility(tmp_path, caplog):
+    model, optimizer, scheduler, loaders = build()
+    source = tmp_path / "source"
+    source.mkdir()
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    args = config(resume_enabled=1)
+    epoch_step(model, optimizer, scheduler, loaders)
+    epoch_step(model, optimizer, scheduler, loaders)
+    with caplog.at_level(logging.INFO):
+        save_resume(args, source, 1, 4, model, optimizer, scheduler, None, loaders, {})
+        assert "RESUME_SAVE_START" not in caplog.text
+        save_resume(args, source, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    assert "RESUME_SAVE_START epoch=2" in caplog.text
+    match = re.search(r"RESUME_SAVED epoch=2 global_step=8 elapsed_seconds=([0-9.]+)", caplog.text)
+    assert match and float(match.group(1)) >= 0.0
+    # Version-1 files from before this feature did not have resume_enabled in config.
+    assert "resume_enabled" not in _load_trusted(source / LATEST)["config"]
+    restored = restore_resume(config(resume_from=str(source / LATEST)), dest,
+                              model, optimizer, scheduler, None, loaders)
+    assert restored[:2] == (3, 8)
