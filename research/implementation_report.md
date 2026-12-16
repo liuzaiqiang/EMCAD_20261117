@@ -1,0 +1,7 @@
+# 实现报告
+新增 lib/ddxx_module1.py、lib/ddxx_module2.py、lib/ddxx_variant.py、lib/ddxx_options.py、sh/ddxx_options.sh、tests/test_ddxx_modules.py、tests/test_ddxx_options.py、research/*。
+修改 lib/networks.py（仅构造及三处条件路径）、lib/experiment_paths.py（直接 CLI 的活跃组合目录）、train_synapse.py/test_synapse.py、train_acdc.py/test_acdc.py、train_polyp.py/test_polyp.py、utils/acdc_utils.py/utils/polyp_utils.py、sh/start_{train,test}_{synapse,acdc,polyp,isic,busi}.sh。
+未修改 lib/decoders.py、lib/pvtv2.py、lib/resnet.py、trainer.py、lib/resume_training.py、lib/model_complexity.py、utils/utils.py、sh/run_seed_queue.sh、Cell wrappers、数据集/指标/预训练等。ISIC、BUSI、Cell 经 Polyp 的已有包装链继承配置和模型。
+已实际验证：基线非PDF文本源文件 Git blob hash 与远程一致；所有新增/修改 Python compileall、shell bash -n；配置 3单测，shell四开关与非法开关检查；Python3.12 / torch2.5.1+cpu / timm1.0.22（原 timm0.6.12 在 Python3.12 的 dataclass 导入异常，仓库环境不改）。11种独立模块随机张量（多尺寸、1/4/9类别输出、灰度/RGB、前后向、有限梯度）；11种单开模型和30种联合 PVT-B0 64x64合成模型通过 forward/backward/AdamW step/strict state_dict 重建/eval结果逐元素比较；双关与原始未修改 networks.py 同seed、相同设备、输入、PVT-B0 4类的初始化全 state_dict、输出逐元素完全相等。原 baseline resume/training options 与代表组合 tests/test_ddxx_modules.py 共9个 pytest通过。新配置选项另3个 unittest通过。详见 qa_results.json。
+未验证：真实训练数据12个集合上的端到端训练/验证/测试、CUDA AMP/DataParallel、多GPU、B2每种组合和正式输入、实际预训练权重、作者 CUDA THOP、正式医学 Dice/HD95、最终 CCF-B 投稿可行性。需在目标服务器执行测试与训练。CPU仅合成训练链路，不是正式性能试验。
+模块可配置参数统一；不同算法只使用语义相关的参数，详见 innovation_design.md。未传超参时沿用真实分支默认设置（不宣称每个 shell 默认值与论文完全相同）。不要用测试集调参。所有原始权重和数据只读，完整续训保留原版本逻辑。
