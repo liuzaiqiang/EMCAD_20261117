@@ -1,22 +1,14 @@
 """Epoch-boundary restart support; inference weights retain their original format."""
-from contextlib import contextmanager
 import hashlib
 import inspect
 import logging
 import os
 from pathlib import Path
 import random
-import re
 import shutil
-import stat
 import tempfile
 import time
 import uuid
-
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
 
 import numpy as np
 import torch
@@ -24,11 +16,9 @@ from utils.checkpoint_stats import without_profiling_stats
 
 VERSION = 1
 LATEST = "resume_latest.pth"
-_SNAPSHOT_NAME = re.compile(r"epoch_[0-9]{6,}_[0-9a-f]{32}")
-_SOURCE_RETIRE = "_resume_source_to_retire"
 # Only run-location/initialization options may change; optimization settings may not.
 IGNORED = {"run_dir", "output_dir", "resume_from", "resume_save_every", "resume_enabled",
-           "checkpoint", "pretrained_dir", "no_pretrain", _SOURCE_RETIRE}
+           "checkpoint", "pretrained_dir", "no_pretrain"}
 
 
 def add_resume_options(parser):
@@ -171,8 +161,6 @@ def _copy_sync(src, dst):
 def _snapshot(run_dir, epoch):
     root = run_dir / "resume_snapshots"
     root.mkdir(exist_ok=True)
-    if root.is_symlink() or not root.is_dir():
-        raise ValueError("Unsafe resume snapshot root: " + str(root))
     folder = root / ("epoch_%06d_%s" % (epoch, uuid.uuid4().hex))
     folder.mkdir()
     names = []
@@ -192,107 +180,6 @@ def _snapshot(run_dir, epoch):
     return folder, names
 
 
-def _file_identity(path):
-    """Do not follow symlinks or accept a directory as a checkpoint."""
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode):
-        raise ValueError("Not a regular checkpoint file: " + str(path))
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-def _owned_snapshot(root, folder):
-    """Only remove exact generation names created by _snapshot, never symlinks."""
-    return (folder.parent == root and not root.is_symlink() and
-            not folder.is_symlink() and _SNAPSHOT_NAME.fullmatch(folder.name) is not None)
-
-
-def _remove_snapshot(root, folder):
-    if not _owned_snapshot(root, folder):
-        logging.warning("RESUME_CLEANUP_SKIPPED unsafe_snapshot=%s", folder)
-        return False
-    if not folder.exists():
-        return True
-    if not folder.is_dir():
-        logging.warning("RESUME_CLEANUP_SKIPPED not_directory=%s", folder)
-        return False
-    shutil.rmtree(folder)
-    _sync_dir(root)
-    logging.info("RESUME_OLD_SNAPSHOT_REMOVED path=%s", folder)
-    return True
-
-
-@contextmanager
-def _save_lock(directory):
-    """Serialize checkpoint publication/retirement among Linux writers."""
-    if fcntl is None:
-        yield
-        return
-    path = directory / ".resume_save.lock"
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(path), flags, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
-
-
-def _retire_source(args, run_dir):
-    pending = getattr(args, _SOURCE_RETIRE, None)
-    if not pending:
-        return
-    # Cross-directory removal needs locking; fail closed on unsupported platforms.
-    if fcntl is None:
-        logging.warning("RESUME_CLEANUP_SKIPPED cross_directory_lock_unavailable")
-        setattr(args, _SOURCE_RETIRE, None)
-        return
-    try:
-        with _save_lock(pending[0].parent):
-            _retire_source_locked(args, run_dir)
-    except OSError:
-        logging.warning("RESUME_CLEANUP_FAILED source=%s", pending[0], exc_info=True)
-
-
-def _retire_source_locked(args, run_dir):
-    """Retire only the exact checkpoint actually restored, after a durable new save.
-
-    Other runs, user-renamed checkpoint copies and ordinary model weights are
-    never searched or deleted. A changed source is preserved. Independent
-    training processes must not concurrently write the same experiment directory.
-    """
-    pending = getattr(args, _SOURCE_RETIRE, None)
-    if not pending:
-        return
-    source, identity, snapshot = pending
-    if (source.name != LATEST or source.parent == run_dir or
-            not _owned_snapshot(source.parent / "resume_snapshots", snapshot)):
-        logging.warning("RESUME_CLEANUP_SKIPPED unsafe_source=%s", source)
-        setattr(args, _SOURCE_RETIRE, None)
-        return
-    try:
-        if _file_identity(source) != identity:
-            logging.warning("RESUME_CLEANUP_SKIPPED source_changed=%s", source)
-            setattr(args, _SOURCE_RETIRE, None)
-            return
-    except (FileNotFoundError, ValueError):
-        logging.warning("RESUME_CLEANUP_SKIPPED source_missing_or_not_regular=%s", source)
-        setattr(args, _SOURCE_RETIRE, None)
-        return
-    except OSError:
-        logging.warning("RESUME_CLEANUP_FAILED source=%s", source, exc_info=True)
-        return
-    try:
-        source.unlink()
-        _sync_dir(source.parent)
-        logging.info("RESUME_OLD_CHECKPOINT_REMOVED path=%s", source)
-        _remove_snapshot(source.parent / "resume_snapshots", snapshot)
-    except OSError:
-        # New checkpoint is already durable; cleanup failure must not destroy it.
-        logging.warning("RESUME_CLEANUP_FAILED source=%s", source, exc_info=True)
-        return
-    setattr(args, _SOURCE_RETIRE, None)
-
-
 def save_resume(args, run_dir, epoch, global_step, model, optimizer, scheduler,
                 scaler, loaders, selection, writer=None):
     if not due(args, epoch):
@@ -300,38 +187,29 @@ def save_resume(args, run_dir, epoch, global_step, model, optimizer, scheduler,
     started = time.perf_counter()
     logging.info("RESUME_SAVE_START epoch=%d global_step=%d", epoch, global_step)
     run_dir = Path(run_dir).resolve()
-    with _save_lock(run_dir):
-        if writer is not None:
-            writer.flush()
-        folder, names = _snapshot(run_dir, epoch)
-        checkpoint = {
-            "resume_version": VERSION, "completed_epoch": epoch, "global_step": global_step,
-            "model_state_dict": without_profiling_stats(_target(model).state_dict()),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
-            "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
-            "rng": _rng(model, loaders), "config": _config(args),
-            "loader_identity": _loader_identity(args, loaders),
-            "selection": selection, "artifact_folder": str(folder.relative_to(run_dir)),
-            "artifact_names": names,
-        }
-        # Publish the complete checkpoint only after all matching selection/history files exist.
-        latest = run_dir / LATEST
-        replaced = latest.is_file() and not latest.is_symlink()
-        atomic_torch_save(checkpoint, latest)
-        if replaced:
-            logging.info("RESUME_OLD_CHECKPOINT_REPLACED path=%s", latest)
-        # Remove superseded generations only after the new pointer is durable.
-        # Exact names and a dedicated directory limit cleanup to our own snapshots.
-        for old in folder.parent.iterdir():
-            if old != folder and _owned_snapshot(folder.parent, old) and old.is_dir():
-                try:
-                    _remove_snapshot(folder.parent, old)
-                except OSError:
-                    logging.warning("RESUME_CLEANUP_FAILED snapshot=%s", old, exc_info=True)
-    # Across a resume into a fresh run directory, keep the old checkpoint until
-    # this first successful new save. Subsequent saves replace only this latest.
-    _retire_source(args, run_dir)
+    if writer is not None:
+        writer.flush()
+    folder, names = _snapshot(run_dir, epoch)
+    checkpoint = {
+        "resume_version": VERSION, "completed_epoch": epoch, "global_step": global_step,
+        "model_state_dict": without_profiling_stats(_target(model).state_dict()),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
+        "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
+        "rng": _rng(model, loaders), "config": _config(args),
+        "loader_identity": _loader_identity(args, loaders),
+        "selection": selection, "artifact_folder": str(folder.relative_to(run_dir)),
+        "artifact_names": names,
+    }
+    # Publish the complete checkpoint only after all matching selection/history files exist.
+    atomic_torch_save(checkpoint, run_dir / LATEST)
+    # Remove superseded generations only after the new pointer is durable.
+    for old in folder.parent.iterdir():
+        if old != folder and old.is_dir() and old.name.startswith("epoch_"):
+            try:
+                shutil.rmtree(old)
+            except OSError:
+                logging.warning("Could not remove old resume snapshot %s", old)
     # End-to-end wall time: writer flush, snapshot, state collection, serialization
     # (including GPU-to-CPU copies), fsync/replace and old snapshot cleanup.
     elapsed = time.perf_counter() - started
@@ -360,7 +238,6 @@ def restore_resume(args, run_dir, model, optimizer, scheduler, scaler, loaders):
     destination = Path(run_dir).resolve()
     if destination == source.parent:
         raise ValueError("Resume requires a new run directory; the original remains untouched")
-    source_identity = _file_identity(source)
     checkpoint = _load_trusted(source)
     if not isinstance(checkpoint, dict) or checkpoint.get("resume_version") != VERSION:
         raise ValueError("Not a supported full training checkpoint: " + str(source))
@@ -406,11 +283,6 @@ def restore_resume(args, run_dir, model, optimizer, scheduler, scaler, loaders):
         scaler.load_state_dict(checkpoint["scaler_state_dict"])
     for name in checkpoint["artifact_names"]:
         _copy_sync(artifact_folder / name, destination / name)
-    # Register exactly the successfully restored source, not arbitrary files.
-    # Do not retire renamed/user-managed copies or a changed source.
-    if (source.name == LATEST and _owned_snapshot(source.parent / "resume_snapshots", artifact_folder)
-            and _file_identity(source) == source_identity):
-        setattr(args, _SOURCE_RETIRE, (source, source_identity, artifact_folder))
     _restore_rng(checkpoint["rng"], model, loaders)
     logging.info("RESUME_LOADED source=%s completed_epoch=%d next_epoch=%d global_step=%d",
                  source, epoch, epoch + 1, checkpoint["global_step"])
