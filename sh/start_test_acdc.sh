@@ -88,6 +88,10 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 将测试专属数据路径、推理批量和运行标识写入日志；模型配置由配置文件统一记录。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
+source "${PROJECT_DIR}/sh/ddxx_options.sh"
+ddxx_options test
+test -f "${PROJECT_DIR}/test_acdc.py" || { echo "[ERROR] Missing Python entry" >&2; exit 2; }
+"${PYTHON_BIN}" -m lib.ddxx_options "${DDXX_ARGS[@]}"
 EXTRA_ARGS=()
 SAVE_NII="${SAVE_NII:-1}"
 case "${SAVE_NII}" in
@@ -105,6 +109,7 @@ DETERMINISTIC="${DETERMINISTIC:-1}"
 EXTRA_ARGS+=(--deterministic "${DETERMINISTIC}")
 
 PARAM_NAMES=(
+  DDXX_MODE DDXX_CONFIG
   SAVE_NII SAVE_NPZ SEED DETERMINISTIC
 
   MODEL_TRACE
@@ -139,6 +144,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --z_spacing "${Z_SPACING}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
+  "${DDXX_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 

@@ -1,0 +1,167 @@
+{
+  "baseline": "PASS: all initialized tensors and outputs exactly equal to original source",
+  "jbhggc": {
+    "unit": "PASS",
+    "single_params": 1024
+  },
+  "dyzlhs": {
+    "unit": "PASS",
+    "single_params": 1024
+  },
+  "xtxgyz": {
+    "unit": "PASS",
+    "single_params": 1024
+  },
+  "sccqlz": {
+    "unit": "PASS",
+    "single_params": 2304
+  },
+  "jpdwdc": {
+    "unit": "PASS",
+    "single_params": 1024
+  },
+  "kcdxzh": {
+    "unit": "PASS",
+    "single_params": 1024
+  },
+  "txxjhf": {
+    "unit": "PASS",
+    "single_params": 4
+  },
+  "phbjlt": {
+    "unit": "PASS",
+    "single_params": 4
+  },
+  "sxcfzc": {
+    "unit": "PASS",
+    "single_params": 4
+  },
+  "zxswhj": {
+    "unit": "PASS",
+    "single_params": 12
+  },
+  "gzdncf": {
+    "unit": "PASS",
+    "single_params": 4
+  },
+  "jbhggc_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jbhggc_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jbhggc_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jbhggc_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1036
+  },
+  "jbhggc_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "dyzlhs_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "dyzlhs_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "dyzlhs_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "dyzlhs_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1036
+  },
+  "dyzlhs_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "xtxgyz_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "xtxgyz_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "xtxgyz_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "xtxgyz_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1036
+  },
+  "xtxgyz_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "sccqlz_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 2308
+  },
+  "sccqlz_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 2308
+  },
+  "sccqlz_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 2308
+  },
+  "sccqlz_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 2316
+  },
+  "sccqlz_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 2308
+  },
+  "jpdwdc_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jpdwdc_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jpdwdc_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "jpdwdc_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1036
+  },
+  "jpdwdc_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "kcdxzh_txxjhf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "kcdxzh_phbjlt": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "kcdxzh_sxcfzc": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  },
+  "kcdxzh_zxswhj": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1036
+  },
+  "kcdxzh_gzdncf": {
+    "joint": "PASS",
+    "extra_params_b0_4class": 1028
+  }
+}

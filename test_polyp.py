@@ -16,6 +16,7 @@ from pathlib import Path
 
 # torch 仅用于版本/CUDA 环境记录；模型推理封装在 utils.polyp_utils 中。
 import torch
+from lib.ddxx_options import add_ddxx_options, finalize_ddxx_train, restore_ddxx_test, ddxx_kwargs
 from lib.run_logging import run_phase
 from lib.benchmarking import (InferenceBenchmark, benchmark_repeated_forward,
                               log_environment, log_json, reset_peak_memory,
@@ -265,6 +266,7 @@ def parse_args():
     parser.add_argument("--merge_instance_masks", type=int, choices=[0, 1], default=0)
 
     # 返回 Namespace；后续 build_model/get_loader 直接读取其中字段。
+    add_ddxx_options(parser)
     return parser.parse_args()
 
 
@@ -277,6 +279,7 @@ def restore_checkpoint_model_options(args):
         )
     with config_path.open("r", encoding="utf-8") as stream:
         config = json.load(stream)
+    restore_ddxx_test(args, config)
 
     options = {
         "encoder": "--encoder",

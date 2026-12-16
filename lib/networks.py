@@ -62,7 +62,7 @@ class EMCADNet(nn.Module):
     # --------------------------------------------------------------------------
     # num_classes 决定每个输出头的通道；其余参数控制 EMCAD 消融配置和编码器选择。
     def __init__(self, num_classes=1, kernel_sizes=[1, 3, 5], expansion_factor=2, dw_parallel=True, add=True, lgag_ks=3,
-                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR):
+                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR, research=None):
         # 初始化 nn.Module，使后续赋值的子模块和参数被 PyTorch 正确注册。
         super(EMCADNet, self).__init__()
         # conv block to convert single channel to 3 channels
@@ -216,6 +216,18 @@ class EMCADNet(nn.Module):
         self.out_head2 = nn.Conv2d(channels[2], num_classes, 1)
         # 最高分辨率 d1 输出头：channels[3] -> K。
         self.out_head1 = nn.Conv2d(channels[3], num_classes, 1)
+        # 双关时不导入、不实例化、不注册研究模块；原基线所有初始化顺序保持。
+        if research and research["use_module1"]:
+            from lib.ddxx_module1 import Module1
+            self.ddxx_module1 = Module1(tuple(reversed(channels)), research["module1_width"],
+                                        research["module1_gain"], research["module1_window"],
+                                        research["module1_eps"])
+        if research and research["use_module2"]:
+            from lib.ddxx_module2 import Module2
+            self.ddxx_module2 = Module2(num_classes, research["module2_gain"],
+                                        research["module2_window"], research["module2_eps"],
+                                        research["module2_temperature"])
+
 
     # ------------------------------ forward 契约 ------------------------------
     # 输入：四维 PyTorch 图像张量 x=[B,C,H,W]。代码专门适配 C=1，骨干原生适配 C=3。
@@ -227,6 +239,8 @@ class EMCADNet(nn.Module):
     # 输入 x 约定为 (B,C,H,W)；mode 当前不改变返回值，训练策略由外部 trainer 决定。
     def forward(self, x, mode='test'):
         # 只在 C=1 时使用可学习适配器；已经是 RGB/C=3 时直接送入编码器。
+        if hasattr(self, "ddxx_module2"):
+            original_image = x
         if x.size()[1] == 1:
             # (B,1,H,W) -> (B,3,H,W)，空间尺寸保持不变。
             x = self.conv(x)
@@ -236,6 +250,8 @@ class EMCADNet(nn.Module):
         # 默认 B2：x1=(B,64,H/4,W/4)、x2=(B,128,H/8,W/8)、x3=(B,320,H/16,W/16)、x4=(B,512,H/32,W/32)。
         # 浅层 x1 保留较多边缘/纹理和定位信息，深层 x4 感受野更大、语义更强但空间细节更少；解码器需要两者互补。
         x1, x2, x3, x4 = self.backbone(x)
+        if hasattr(self, "ddxx_module1"):
+            x1 = self.ddxx_module1(x1, x2, x3)
         # print(x1.shape, x2.shape, x3.shape, x4.shape)
 
         # decoder
@@ -265,7 +281,11 @@ class EMCADNet(nn.Module):
         # p2 固定放大 8 倍。
         p2 = F.interpolate(p2, scale_factor=8, mode='bilinear')
         # p1 固定放大 4 倍；四个结果现在均为 (B,K,H,W)。
+        if hasattr(self, "ddxx_module2"):
+            native_p1 = p1
         p1 = F.interpolate(p1, scale_factor=4, mode='bilinear')
+        if hasattr(self, "ddxx_module2"):
+            p1 = self.ddxx_module2(p1, native_p1, original_image)
 
         # 论文第5页 Sec.3.3 把最后解码阶段称为 p4；本代码按反方向编号，外部推理实际取返回列表 P[-1]，即这里的 p1。
         if mode == 'test':
