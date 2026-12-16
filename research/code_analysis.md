@@ -1,0 +1,10 @@
+# 真实基线代码审计
+- 仓库 liuzaiqiang/EMCAD_20261117；只读基线 261216_baseline_supportDdxx，commit 2a60ab7c61231c41ad9aeb2729c32005c5d0f980；tree cfa511c106d65362a0962ee70024e3d6e4cdd47f。通过 GitHub API 枚举树并下载文本源码，逐文件 Git blob SHA 验证，无不一致。当前工作区起初不是 Git 仓库，git ls-remote 证书错误；没有清理用户目录、未触碰基线分支。
+- lib/networks.py: EMCADNet 输入 B,C,H,W，C=1 经 Conv1x1+BN+ReLU 转为 3；C=3 直接进入骨干。PVT B0: x1..x4 通道 32,64,160,256；B1..B5:64,128,320,512；ResNet18/34:64,128,256,512；ResNet50/101/152:256,512,1024,2048。224 输入空间为 56,28,14,7；352 为 88,44,22,11；256 为 64,32,16,8。
+- lib/decoders.py: EMCAD 最深 CAB→SAB→MSCB，三次 EUCB(2x最近邻、depthwise卷积、通道混洗、1x1投影)→LGAG(g=上采样解码特征,x=同尺度编码 skip)→相加→CAB/SAB/MSCB。CAB/SAB/MSCB 构成 MSCAM，MSDC 为 1/3/5 并行深度卷积，未发现独立名为 MSRF 的类。SAB 共用；LGAG 返回门控后 skip；MSCB 内有残差。模型构造实际默认 expansion=2，shell activation=relu6。
+- 四级头原生 B,K,H/32..H/4,W/32..W/4，固定倍率 32/16/8/4 双线性插值；forward 返回 [p4,p3,p2,p1] logits。输入应满足基线精确 32 倍数的尺寸约束；不为奇数尺寸掩盖原始不匹配。新模块不改变输出契约。
+- Synapse train_synapse.py -> trainer.py；默认 9 类、224、300 epochs、batch=16（当前分支 shell 默认，不是原论文 batch=6）；CE 0.3 + Dice 0.7，mutation，AdamW 1e-4，指定18/12列表；逐病例3D指标与动态 Top-N 保留。ACDC train_acdc.py -> utils/acdc_utils.py，4 类，224、400、12；train/valid/test 划分。Polyp train_polyp.py -> utils/polyp_utils.py，二值1通道 sigmoid，352/200/16，weighted BCE/IoU；ISIC、BUSI包装通用二分类入口，Cell shell 转 Polyp trainer; BUSI、Cell 256。数据增强、优化器、调度、学习率、损失、评价及数据加载器原样继承，实际显式覆盖以基线 HYPERPARAMETER_OVERRIDES.md 为准。
+- 所有训练通过 sh/run_seed_queue.sh source 启动器并 wait PID；logs 在根目录；run_dir 原子创建时间戳及冲突编号。测试 CKPT 同目录 config.json 重建模型；原 model.state_dict 严格加载。resume_latest.pth 完整状态及 resume_snapshots 保留；仅首个队列 seed 续训，后续独立；断点由 lib/resume_training.py 原样管理。
+- 预训练路径为项目上四级 pretrained_pth/pvt，PVT 按 encoder 文件名加载；USE_PRETRAIN=0 不加载。所有 baseline 默认值不改。
+- 复杂度保持 utils/utils.py cal_params_flops 原作者 THOP 口径与 lib/model_complexity.py 适配器；THOP 可能漏计函数式池化、差分、插值、bmm 等，不能用遗漏值冒充真实总算量；实际 GPU 延时、峰值显存需补充。基线作者报告的解码器指标不是整网指标。
+- 实验环境：原安装器 Python3.10.20 / torch 2.5.1+cu121 / timm 0.6.12；本地 CPU PyTorch 2.5.1，Python3.12；旧 timm 在 Python3.12 dataclass 导入失败，隔离测试改用 timm1.0.22，不修改仓库要求。真实数据、CUDA、预训练不可用。
