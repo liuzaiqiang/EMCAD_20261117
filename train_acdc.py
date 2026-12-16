@@ -1,3 +1,4 @@
+from lib.ddxx_options import add_ddxx_options, finalize_ddxx_train, restore_ddxx_test, ddxx_kwargs
 from lib.run_logging import run_phase
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
@@ -174,7 +175,8 @@ def parse_args():
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_ddxx_options(parser)
+    args = finalize_ddxx_train(parser.parse_args())
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
     if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
