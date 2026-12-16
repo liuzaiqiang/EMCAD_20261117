@@ -160,8 +160,12 @@ esac
 }
 
 
+source "${PROJECT_DIR}/sh/ddxx_options.sh"
+ddxx_options train
+test -f "${PROJECT_DIR}/train_synapse.py" || { echo "[ERROR] Missing Python entry" >&2; exit 2; }
+"${PYTHON_BIN}" -m lib.ddxx_options "${DDXX_ARGS[@]}"
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
-  "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
+  "${DDXX_OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
@@ -235,6 +239,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
+  DDXX_MODE DDXX_CONFIG
   RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
@@ -295,6 +300,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_synapse.py \
   --synapse_topk_size "${SYNAPSE_TOPK_SIZE}" \
   --synapse_topk_dice_threshold "${SYNAPSE_TOPK_DICE_THRESHOLD}" \
   --save_last "${SAVE_LAST}" \
+  "${DDXX_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
