@@ -1,0 +1,269 @@
+"""Epoch-boundary restart support; inference weights retain their original format."""
+import hashlib
+import inspect
+import logging
+import os
+from pathlib import Path
+import random
+import shutil
+import tempfile
+import uuid
+
+import numpy as np
+import torch
+from utils.checkpoint_stats import without_profiling_stats
+
+VERSION = 1
+LATEST = "resume_latest.pth"
+# Only run-location/initialization options may change; optimization settings may not.
+IGNORED = {"run_dir", "output_dir", "resume_from", "resume_save_every",
+           "checkpoint", "pretrained_dir", "no_pretrain"}
+
+
+def add_resume_options(parser):
+    parser.add_argument("--resume_save_every", type=int, default=None,
+                        help="positive epoch interval; default max(1, max_epochs // 4)")
+    parser.add_argument("--resume_from", default=None,
+                        help="trusted complete resume_latest.pth, not a best/Top-N weight")
+
+
+def configure_resume(args):
+    if args.max_epochs < 1:
+        raise ValueError("--max_epochs must be positive")
+    if args.resume_save_every is None:
+        args.resume_save_every = max(1, args.max_epochs // 4)
+    if args.resume_save_every < 1:
+        raise ValueError("--resume_save_every must be positive")
+    if args.resume_from:
+        if getattr(args, "checkpoint", None):
+            raise ValueError("--resume_from and --checkpoint are mutually exclusive")
+        args.resume_from = str(Path(args.resume_from).expanduser().resolve(strict=True))
+        if not Path(args.resume_from).is_file():
+            raise ValueError("--resume_from must be a file")
+    return args
+
+
+def due(args, epoch):
+    return epoch % args.resume_save_every == 0 or epoch == args.max_epochs
+
+
+def _sync_dir(path):
+    # Linux: fsync directory entries as well as file data for power-loss durability.
+    if os.name == "posix":
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def atomic_torch_save(obj, path):
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            torch.save(obj, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        _sync_dir(path.parent)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _target(model):
+    return model.module if isinstance(model, torch.nn.DataParallel) else model
+
+
+def _config(args):
+    return {k: v for k, v in vars(args).items() if k not in IGNORED}
+
+
+def _loader_identity(args, loaders):
+    result = {}
+    for name, loader in loaders.items():
+        dataset = loader.dataset
+        result[name] = {
+            "samples": len(dataset), "batches": len(loader),
+            "manifest_sha256": getattr(dataset, "manifest_sha256", None),
+        }
+    list_dir = getattr(args, "list_dir", None)
+    if list_dir:
+        root = Path(list_dir)
+        result["lists"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                           for p in sorted(root.glob("*.txt"))}
+    return result
+
+
+def _generators(loaders):
+    states = {}
+    for name, loader in loaders.items():
+        if loader.persistent_workers:
+            raise RuntimeError("Resume requires non-persistent DataLoader workers")
+        if loader.generator is not None:
+            states[name] = loader.generator.get_state()
+    return states
+
+
+def _rng(model, loaders):
+    uses_cuda = next(model.parameters()).is_cuda
+    return {"python": random.getstate(), "numpy": np.random.get_state(),
+            "torch": torch.get_rng_state(),
+            "cuda": torch.cuda.get_rng_state_all() if uses_cuda else None,
+            "loaders": _generators(loaders)}
+
+
+def _restore_rng(state, model, loaders):
+    uses_cuda = next(model.parameters()).is_cuda
+    cuda = state["cuda"]
+    if uses_cuda != (cuda is not None):
+        raise ValueError("CPU/CUDA device type changed since checkpoint")
+    if cuda is not None and len(cuda) != torch.cuda.device_count():
+        raise ValueError("Visible CUDA device count changed since checkpoint")
+    if set(state["loaders"]) != set(_generators(loaders)):
+        raise ValueError("DataLoader generator configuration changed")
+    for name, value in state["loaders"].items():
+        loaders[name].generator.set_state(value)
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch"])
+    if cuda is not None:
+        torch.cuda.set_rng_state_all(cuda)
+
+
+def _artifact_files(run_dir):
+    # Selection weights are atomically replaced, so hardlinks are immutable snapshots.
+    # CSV/JSON history is copied, because it can be appended or overwritten later.
+    for p in sorted(run_dir.iterdir()):
+        if not p.is_file() or p.name == LATEST:
+            continue
+        if p.suffix in (".pth", ".csv", ".jsonl") or p.name in (
+                "best.json", "best_validation.json", "last.json", "synapse_topk_manifest.json"):
+            yield p
+
+
+def _copy_sync(src, dst):
+    shutil.copy2(src, dst)
+    with open(dst, "rb") as stream:
+        os.fsync(stream.fileno())
+
+
+def _snapshot(run_dir, epoch):
+    root = run_dir / "resume_snapshots"
+    root.mkdir(exist_ok=True)
+    folder = root / ("epoch_%06d_%s" % (epoch, uuid.uuid4().hex))
+    folder.mkdir()
+    names = []
+    for src in _artifact_files(run_dir):
+        dst = folder / src.name
+        if src.suffix == ".pth":
+            try:
+                os.link(src, dst)
+            except OSError:
+                _copy_sync(src, dst)
+        else:
+            _copy_sync(src, dst)
+        names.append(src.name)
+    _sync_dir(folder)
+    _sync_dir(root)
+    _sync_dir(run_dir)
+    return folder, names
+
+
+def save_resume(args, run_dir, epoch, global_step, model, optimizer, scheduler,
+                scaler, loaders, selection, writer=None):
+    if not due(args, epoch):
+        return
+    run_dir = Path(run_dir).resolve()
+    if writer is not None:
+        writer.flush()
+    folder, names = _snapshot(run_dir, epoch)
+    checkpoint = {
+        "resume_version": VERSION, "completed_epoch": epoch, "global_step": global_step,
+        "model_state_dict": without_profiling_stats(_target(model).state_dict()),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
+        "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
+        "rng": _rng(model, loaders), "config": _config(args),
+        "loader_identity": _loader_identity(args, loaders),
+        "selection": selection, "artifact_folder": str(folder.relative_to(run_dir)),
+        "artifact_names": names,
+    }
+    # Publish the complete checkpoint only after all matching selection/history files exist.
+    atomic_torch_save(checkpoint, run_dir / LATEST)
+    # Remove superseded generations only after the new pointer is durable.
+    for old in folder.parent.iterdir():
+        if old != folder and old.is_dir() and old.name.startswith("epoch_"):
+            try:
+                shutil.rmtree(old)
+            except OSError:
+                logging.warning("Could not remove old resume snapshot %s", old)
+    logging.info("RESUME_SAVED epoch=%d global_step=%d path=%s", epoch, global_step, run_dir / LATEST)
+    print("RESUME_CHECKPOINT=" + str(run_dir / LATEST), flush=True)
+
+
+def _load_trusted(path):
+    kwargs = {"map_location": "cpu"}
+    if "weights_only" in inspect.signature(torch.load).parameters:
+        kwargs["weights_only"] = False  # numpy/Python RNG; only load your own checkpoints
+    return torch.load(path, **kwargs)
+
+
+def restore_resume(args, run_dir, model, optimizer, scheduler, scaler, loaders):
+    """Return (next 1-based epoch, global step, selection state). Never silently warm-start."""
+    if not args.resume_from:
+        return 1, 0, {}
+    source = Path(args.resume_from).resolve()
+    destination = Path(run_dir).resolve()
+    if destination == source.parent:
+        raise ValueError("Resume requires a new run directory; the original remains untouched")
+    checkpoint = _load_trusted(source)
+    if not isinstance(checkpoint, dict) or checkpoint.get("resume_version") != VERSION:
+        raise ValueError("Not a supported full training checkpoint: " + str(source))
+    current = _config(args)
+    previous = checkpoint["config"]
+    changed = sorted(k for k in set(current) | set(previous)
+                     if k not in current or k not in previous or current[k] != previous[k])
+    if changed:
+        raise ValueError("Resume configuration mismatch: " + ", ".join(changed)
+                         + "; repeat the original training arguments")
+    epoch = checkpoint["completed_epoch"]
+    if not isinstance(epoch, int) or not 1 <= epoch <= args.max_epochs:
+        raise ValueError("Invalid completed epoch")
+    if epoch == args.max_epochs:
+        raise ValueError("This checkpoint already completed all requested epochs")
+    if checkpoint["loader_identity"] != _loader_identity(args, loaders):
+        raise ValueError("DataLoader/dataset manifest changed since checkpoint")
+    if (scheduler is None) != (checkpoint["scheduler_state_dict"] is None):
+        raise ValueError("Scheduler configuration mismatch")
+    if (scaler is None) != (checkpoint["scaler_state_dict"] is None):
+        raise ValueError("AMP scaler configuration mismatch")
+    artifact_folder = (source.parent / checkpoint["artifact_folder"]).resolve()
+    if artifact_folder.parent != (source.parent / "resume_snapshots").resolve():
+        raise ValueError("Invalid resume artifact directory")
+    for name in checkpoint["artifact_names"]:
+        if Path(name).name != name or not (artifact_folder / name).is_file():
+            raise FileNotFoundError("Missing resume history artifact: " + str(name))
+        if (destination / name).exists():
+            raise FileExistsError("Resume destination is not empty: " + str(destination / name))
+    # Only THOP bookkeeping may be absent from a profiled live model.
+    target = _target(model)
+    incompatible = target.load_state_dict(checkpoint["model_state_dict"], strict=False)
+    missing = [k for k in incompatible.missing_keys
+               if k.rsplit(".", 1)[-1] not in {"total_ops", "total_params"}]
+    if missing or incompatible.unexpected_keys:
+        raise RuntimeError("Resume model keys mismatch: missing=%r unexpected=%r"
+                           % (missing, incompatible.unexpected_keys))
+    # The scheduler has already been constructed; loading optimizer preserves its saved LR.
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    if scheduler is not None:
+        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+    if scaler is not None:
+        scaler.load_state_dict(checkpoint["scaler_state_dict"])
+    for name in checkpoint["artifact_names"]:
+        _copy_sync(artifact_folder / name, destination / name)
+    _restore_rng(checkpoint["rng"], model, loaders)
+    logging.info("RESUME_LOADED source=%s completed_epoch=%d next_epoch=%d global_step=%d",
+                 source, epoch, epoch + 1, checkpoint["global_step"])
+    return epoch + 1, checkpoint["global_step"], checkpoint["selection"]

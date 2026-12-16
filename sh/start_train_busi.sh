@@ -127,7 +127,7 @@ done
 # 仅 PVTv2 编码器检查本地预训练权重。
 USE_PRETRAIN="${USE_PRETRAIN:-1}"
 [[ "${USE_PRETRAIN}" =~ ^[01]$ ]] || { echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 2; }
-if [[ "${USE_PRETRAIN}" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
+if [[ -z "${RESUME_FROM:-}" && "${USE_PRETRAIN}" == 1 && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found:"
     echo "${PRETRAINED_DIR}/${ENCODER}.pth"
@@ -158,6 +158,17 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 MULTI_SCALE="${USE_MULTI_SCALE_TRAINING:-0}"
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+# Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
+RESUME_SAVE_EVERY="${RESUME_SAVE_EVERY:-}"
+RESUME_FROM="${RESUME_FROM:-}"
+if [[ -n "${RESUME_SAVE_EVERY}" && ! "${RESUME_SAVE_EVERY}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[ERROR] RESUME_SAVE_EVERY must be a positive integer" >&2; exit 2
+fi
+if [[ -n "${RESUME_FROM}" && ! -f "${RESUME_FROM}" ]]; then
+  echo "[ERROR] resume checkpoint not found: ${RESUME_FROM}" >&2; exit 2
+fi
+if [[ -n "${RESUME_SAVE_EVERY}" ]]; then EXTRA_ARGS+=(--resume_save_every "${RESUME_SAVE_EVERY}"); fi
+if [[ -n "${RESUME_FROM}" ]]; then EXTRA_ARGS+=(--resume_from "${RESUME_FROM}"); fi
 USE_PRETRAIN="${USE_PRETRAIN:-1}"
 case "${USE_PRETRAIN}" in
   0|1) [[ "${USE_PRETRAIN}" != "0" ]] || EXTRA_ARGS+=(--no_pretrain) ;;
@@ -237,6 +248,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
+  RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
   VAL_NUM_WORKERS

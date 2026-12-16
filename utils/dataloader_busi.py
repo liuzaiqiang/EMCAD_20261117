@@ -295,6 +295,7 @@ def get_loader(
         color_image=True,
         # DataLoader 随机种子。
         seed=2222,
+        persistent_workers=None,
         aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 限定合法划分。
@@ -347,6 +348,7 @@ def get_loader(
         color_image=True,
         # 随机种子。
         seed=seed,
+        persistent_workers=persistent_workers,
     )
 
     # 收集任何不是 PNG 的实际图像/掩膜路径。

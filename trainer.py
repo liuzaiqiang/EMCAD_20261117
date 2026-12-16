@@ -50,6 +50,7 @@ from torch.cuda.amp import GradScaler, autocast
 # Synapse_dataset 读取二维训练 NPZ/三维 H5；RandomGenerator 做同步增强和缩放。
 from utils.dataset_synapse import Synapse_dataset, RandomGenerator
 from lib.training_options import build_optimizer, build_scheduler
+from lib.resume_training import atomic_torch_save, restore_resume, save_resume
 # powerset生成监督组合；DiceLoss 计算多类软Dice；两个volume函数负责整体验证。
 from utils.utils import powerset, one_hot_encoder, DiceLoss, val_single_volume
 from lib.model_complexity import log_model_complexity
@@ -330,16 +331,28 @@ def trainer_synapse(args, model, snapshot_path):
     basic_evaluation_seconds = 0.0
     full_evaluation_count = 0
     full_evaluation_seconds = 0.0
+    loaders = {"train": trainloader}
+    start_epoch, iter_num, selection = restore_resume(
+        args, snapshot_path, model, optimizer, scheduler, None, loaders)
+    if selection:
+        best_performance = selection["best_performance"]
+        topk_board = selection["topk_board"]
+        previous_best_path = (os.path.join(snapshot_path, selection["previous_best"])
+                              if selection["previous_best"] else None)
+        basic_evaluation_seconds = selection["basic_evaluation_seconds"]
+        full_evaluation_count = selection["full_evaluation_count"]
+        full_evaluation_seconds = selection["full_evaluation_seconds"]
     if args.synapse_topk_enabled == 1:
         write_topk_manifest(topk_manifest, topk_board, args.synapse_topk_size,
                             args.synapse_topk_dice_threshold)
     # tqdm 包装 epoch 范围，ncols=70 固定终端进度条宽度。创建一个带进度条的 epoch 循环。ncols=70 限制进度条宽度。
-    iterator = tqdm(range(max_epoch), ncols=70)
+    iterator = tqdm(range(start_epoch, max_epoch + 1), ncols=70,
+                    total=max_epoch, initial=start_epoch - 1)
 
-    # 外层循环遍历 epoch_num=0..max_epoch-1。
+    # 外层循环统一使用一基轮次，续训从已完成轮次的下一轮开始。
     for epoch_num in iterator:
         # 每个 epoch 开始前确保模型处于训练模式  2026-08-31 16:45新增
-        with run_phase("train", args.dataset, epoch=epoch_num + 1, model=model):
+        with run_phase("train", args.dataset, epoch=epoch_num, model=model):
             model.train()
             # 内层循环逐批读取字典；i_batch 是当前 epoch 内的 batch 序号。
             for i_batch, sampled_batch in enumerate(trainloader):
@@ -359,8 +372,8 @@ def trainer_synapse(args, model, snapshot_path):
                     # 单输出模型经包装后 len(P)=1。
                     P = [P]
                 # 监督组合只需根据输出个数计算一次；ss 之后在后续所有 batch/epoch 中复用。
-                # 只在第 0 个 epoch 的第 0 个 batch 执行一次。输出数量和监督模式不会在训练中途改变，因此 ss 只需初始化一次，后面 batch 复用。
-                if epoch_num == 0 and i_batch == 0:
+                # 在本进程第一个 batch 初始化；续训也必须执行。
+                if epoch_num == start_epoch and i_batch == 0:
                     # 对当前 EMCADNet，n_outs=4。
                     n_outs = len(P)
                     # 生成 [0,1,2,3]，分别索引 p4、p3、p2、p1 四级输出。
@@ -472,34 +485,34 @@ def trainer_synapse(args, model, snapshot_path):
             scheduler.step()
 
         # 在完整体数据上计算宏平均 Dice；函数内部会执行 model.eval()。
-        with run_phase("validate_dice", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
+        with run_phase("validate_dice", args.dataset, epoch=epoch_num, split="test_vol", model=model):
             performance, basic_elapsed = timed_call(
                 lambda: inference(args, model, best_performance,
-                                  validation_csv=validation_csv, epoch=epoch_num + 1),
+                                  validation_csv=validation_csv, epoch=epoch_num),
                 device,
             )
             basic_evaluation_seconds += basic_elapsed
             record_synapse_evaluation_time(
-                evaluation_timing_csv, epoch_num + 1, "dice_only", basic_elapsed,
+                evaluation_timing_csv, epoch_num, "dice_only", basic_elapsed,
                 basic_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
             )
         metrics = None
         # Preserve the original best-only selection; complete evaluation supplies the filename.
         if args.synapse_topk_enabled == 0:
             if is_new_best_dice(performance, best_performance):
-                with run_phase("validate_full", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
+                with run_phase("validate_full", args.dataset, epoch=epoch_num, split="test_vol", model=model):
                     metrics, full_elapsed = timed_call(
-                        lambda: evaluate_full_validation_metrics(args, model, epoch=epoch_num + 1, rank_dice=float(performance)), device)
+                        lambda: evaluate_full_validation_metrics(args, model, epoch=epoch_num, rank_dice=float(performance)), device)
                 full_evaluation_count += 1
                 full_evaluation_seconds += full_elapsed
-                record_synapse_evaluation_time(evaluation_timing_csv, epoch_num + 1, "best_full_metrics", full_elapsed,
+                record_synapse_evaluation_time(evaluation_timing_csv, epoch_num, "best_full_metrics", full_elapsed,
                                                full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds)
-                best_filename = evaluated_checkpoint_name(epoch_num + 1, metrics, prefix="best")
+                best_filename = evaluated_checkpoint_name(epoch_num, metrics, prefix="best")
                 best_path = os.path.join(snapshot_path, best_filename)
-                torch.save(without_profiling_stats(checkpoint_model.state_dict()), best_path)
+                atomic_torch_save(without_profiling_stats(checkpoint_model.state_dict()), best_path)
                 index = os.path.join(snapshot_path, "best.json")
                 with open(index + ".tmp", "w", encoding="utf-8") as stream:
-                    json.dump({"checkpoint": best_filename, "epoch": epoch_num + 1, "metrics": metrics}, stream, ensure_ascii=False, indent=2, allow_nan=False)
+                    json.dump({"checkpoint": best_filename, "epoch": epoch_num, "metrics": metrics}, stream, ensure_ascii=False, indent=2, allow_nan=False)
                 os.replace(index + ".tmp", index)
                 if previous_best_path and previous_best_path != best_path:
                     os.remove(previous_best_path)
@@ -510,30 +523,30 @@ def trainer_synapse(args, model, snapshot_path):
         # 开关为 1：用本轮基础 Dice 判断是否进入动态前 N，再计算完整指标。
         elif should_enter_topk(float(performance), topk_board,
                              args.synapse_topk_size, args.synapse_topk_dice_threshold):
-            with run_phase("validate_full", args.dataset, epoch=epoch_num + 1, split="test_vol", model=model):
+            with run_phase("validate_full", args.dataset, epoch=epoch_num, split="test_vol", model=model):
                 metrics, full_elapsed = timed_call(
                     lambda: evaluate_full_validation_metrics(
-                        args, model, epoch=epoch_num + 1, rank_dice=float(performance),
+                        args, model, epoch=epoch_num, rank_dice=float(performance),
                     ),
                     device,
                 )
                 full_evaluation_count += 1
                 full_evaluation_seconds += full_elapsed
                 record_synapse_evaluation_time(
-                    evaluation_timing_csv, epoch_num + 1, "full_metrics", full_elapsed,
+                    evaluation_timing_csv, epoch_num, "full_metrics", full_elapsed,
                     full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds,
                 )
                 logging.info(
                     "Synapse top-K candidate epoch=%d rank_dice=%.6f full_dice=%.6f hd95=%.6f iou=%.6f asd=%.6f cases=%d",
-                    epoch_num + 1, float(performance),
+                    epoch_num, float(performance),
                     metrics["mean_dice"], metrics["mean_hd95"],
                     metrics["mean_iou"], metrics["mean_asd"], metrics["cases"],
                 )
-                filename = evaluated_checkpoint_name(epoch_num + 1, metrics)
+                filename = evaluated_checkpoint_name(epoch_num, metrics)
                 checkpoint_path = os.path.join(snapshot_path, filename)
-                torch.save(without_profiling_stats(checkpoint_model.state_dict()), checkpoint_path)
+                atomic_torch_save(without_profiling_stats(checkpoint_model.state_dict()), checkpoint_path)
                 row = {
-                    "epoch": epoch_num + 1,
+                    "epoch": epoch_num,
                     "rank_dice": float(performance),
                     "mean_dice": metrics["mean_dice"],
                     "mean_hd95": metrics["mean_hd95"],
@@ -570,24 +583,33 @@ def trainer_synapse(args, model, snapshot_path):
         if is_new_best_dice(performance, best_performance):
             best_performance = performance
 
-    # Optional fixed final checkpoint, independent of Top-N admission.
-    if getattr(args, "save_last", 0) == 1:
-        if metrics is None:
-            with run_phase("validate_full", args.dataset, epoch=max_epoch, split="test_vol", model=model):
-                metrics, full_elapsed = timed_call(
-                    lambda: evaluate_full_validation_metrics(args, model, epoch=max_epoch, rank_dice=float(performance)), device)
-            full_evaluation_count += 1
-            full_evaluation_seconds += full_elapsed
-            record_synapse_evaluation_time(evaluation_timing_csv, max_epoch, "last_full_metrics", full_elapsed,
-                                           full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds)
-        last_filename = evaluated_checkpoint_name(max_epoch, metrics, prefix="last")
-        last_path = os.path.join(snapshot_path, last_filename)
-        torch.save(without_profiling_stats(checkpoint_model.state_dict()), last_path)
-        index = os.path.join(snapshot_path, "last.json")
-        with open(index + ".tmp", "w", encoding="utf-8") as stream:
-            json.dump({"checkpoint": last_filename, "epoch": max_epoch, "metrics": metrics}, stream, ensure_ascii=False, indent=2, allow_nan=False)
-        os.replace(index + ".tmp", index)
-        logging.info("Saved Synapse final checkpoint: %s", last_path)
+        # Optional fixed final checkpoint, independent of Top-N admission.
+        if epoch_num == max_epoch and getattr(args, "save_last", 0) == 1:
+            if metrics is None:
+                with run_phase("validate_full", args.dataset, epoch=max_epoch, split="test_vol", model=model):
+                    metrics, full_elapsed = timed_call(
+                        lambda: evaluate_full_validation_metrics(args, model, epoch=max_epoch, rank_dice=float(performance)), device)
+                full_evaluation_count += 1
+                full_evaluation_seconds += full_elapsed
+                record_synapse_evaluation_time(evaluation_timing_csv, max_epoch, "last_full_metrics", full_elapsed,
+                                               full_evaluation_seconds, full_evaluation_count, full_evaluation_seconds)
+            last_filename = evaluated_checkpoint_name(max_epoch, metrics, prefix="last")
+            last_path = os.path.join(snapshot_path, last_filename)
+            atomic_torch_save(without_profiling_stats(checkpoint_model.state_dict()), last_path)
+            index = os.path.join(snapshot_path, "last.json")
+            with open(index + ".tmp", "w", encoding="utf-8") as stream:
+                json.dump({"checkpoint": last_filename, "epoch": max_epoch, "metrics": metrics}, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            os.replace(index + ".tmp", index)
+            logging.info("Saved Synapse final checkpoint: %s", last_path)
+
+        save_resume(args, snapshot_path, epoch_num, iter_num, model, optimizer,
+                    scheduler, None, loaders, {
+                        "best_performance": best_performance, "topk_board": topk_board,
+                        "previous_best": os.path.basename(previous_best_path) if previous_best_path else None,
+                        "basic_evaluation_seconds": basic_evaluation_seconds,
+                        "full_evaluation_count": full_evaluation_count,
+                        "full_evaluation_seconds": full_evaluation_seconds,
+                    }, writer)
 
     logging.info(
         "SYNAPSE_EVALUATION_SUMMARY epochs=%d dice_only_count=%d "

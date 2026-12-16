@@ -120,6 +120,10 @@ for requested_seed in "$@"; do
   # 的后台子进程，下面的 wait 能准确取得 Python 训练进程的结束状态。
   # 各启动器使用 BASH_SOURCE 计算自身路径，source 时仍会指向对应的 start_train 文件。
   source "${LAUNCHER}"
+  # A resume checkpoint belongs to the first requested seed only.
+  # Later seeds always begin independent runs (even if a seed value repeats).
+  RESUME_FROM=""
+  export RESUME_FROM
 
   # 每个现有 start_train 脚本都会将 nohup 后台任务 PID 保存到 PID 变量。
   # 检查 PID 格式，防止启动器变更后 wait 意外等待错误对象或跳过等待。

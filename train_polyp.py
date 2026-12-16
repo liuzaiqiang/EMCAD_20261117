@@ -34,6 +34,7 @@ from torch.cuda.amp import GradScaler, autocast
 # tqdm 显示 epoch/batch 进度。
 from tqdm import tqdm
 from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
+from lib.resume_training import add_resume_options, configure_resume, restore_resume, save_resume
 
 # 默认使用通用二分类图像/掩膜严格配对加载器；ISIC/BUSI 包装器会替换它。
 from utils.dataloader_polyp import get_loader
@@ -427,6 +428,7 @@ def parse_args():
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     add_optimizer_options(parser)
+    add_resume_options(parser)
     args = parser.parse_args()
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
@@ -593,7 +595,7 @@ def resized_batch(images, masks, image_size, rate):
 # 完整训练入口：数据校验、实验记录、模型构建、训练、验证和检查点选择。
 def main():
     # 解析参数；ISIC/BUSI包装器可替换该函数。
-    args = parse_args()
+    args = configure_resume(parse_args())
 
     # 验证间隔必须是正整数。
     if args.validate_every < 1:
@@ -713,6 +715,7 @@ def main():
         color_image=not args.grayscale,
         # 随机种子。
         seed=args.seed,
+        persistent_workers=False,
         # 只在 DSB18 显式启用时把实例文件夹传给通用二分类加载器。
         **({"merge_instance_masks": True} if args.merge_instance_masks else {}),
     )
@@ -751,6 +754,7 @@ def main():
         color_image=not args.grayscale,
         # 种子。
         seed=args.seed,
+        persistent_workers=False,
         # 与训练集使用同一实例掩膜解释。
         **({"merge_instance_masks": True} if args.merge_instance_masks else {}),
     )
@@ -847,7 +851,7 @@ def main():
 
     model = build_model(
         args,
-        pretrain=not args.no_pretrain,
+        pretrain=not args.no_pretrain and not args.resume_from,
     )
 
     if args.checkpoint:
@@ -925,10 +929,16 @@ def main():
         if args.no_multi_scale
         else args.scale_rates
     )
-    started = time.time()
+    loaders = {"train": train_loader, "val": val_loader}
+    start_epoch, global_step, selection = restore_resume(
+        args, run_dir, model, optimizer, scheduler, scaler, loaders)
+    if selection:
+        best_dice = selection["best_dice"]
+        best_epoch = selection["best_epoch"]
+    started = time.time() - selection.get("elapsed_seconds", 0.0)
 
     for epoch in range(
-            1,
+            start_epoch,
             args.max_epochs + 1,
     ):
         with run_phase("train", args.dataset_name, epoch=epoch, model=model):
@@ -1185,6 +1195,9 @@ def main():
 
         if scheduler is not None:
             scheduler.step()
+        save_resume(args, run_dir, epoch, global_step, model, optimizer,
+                    scheduler, scaler, loaders, {"best_dice": best_dice,
+                    "best_epoch": best_epoch, "elapsed_seconds": time.time() - started}, writer)
 
     writer.close()
 

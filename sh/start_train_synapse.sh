@@ -118,7 +118,7 @@ case "${USE_PRETRAIN}" in
   1) ;;
   *) echo "[ERROR] USE_PRETRAIN must be 0 or 1" >&2; exit 1 ;;
 esac
-if [[ "${USE_PRETRAIN}" == "1" && "${ENCODER}" == pvt_v2_* ]]; then
+if [[ -z "${RESUME_FROM:-}" && "${USE_PRETRAIN}" == "1" && "${ENCODER}" == pvt_v2_* ]]; then
   test -f "${PRETRAINED_DIR}/${ENCODER}.pth" || {
     echo "[ERROR] pretrained model not found: ${PRETRAINED_DIR}/${ENCODER}.pth" >&2
     exit 1
@@ -172,6 +172,17 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
 EXTRA_ARGS=()
+# Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
+RESUME_SAVE_EVERY="${RESUME_SAVE_EVERY:-}"
+RESUME_FROM="${RESUME_FROM:-}"
+if [[ -n "${RESUME_SAVE_EVERY}" && ! "${RESUME_SAVE_EVERY}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[ERROR] RESUME_SAVE_EVERY must be a positive integer" >&2; exit 2
+fi
+if [[ -n "${RESUME_FROM}" && ! -f "${RESUME_FROM}" ]]; then
+  echo "[ERROR] resume checkpoint not found: ${RESUME_FROM}" >&2; exit 2
+fi
+if [[ -n "${RESUME_SAVE_EVERY}" ]]; then EXTRA_ARGS+=(--resume_save_every "${RESUME_SAVE_EVERY}"); fi
+if [[ -n "${RESUME_FROM}" ]]; then EXTRA_ARGS+=(--resume_from "${RESUME_FROM}"); fi
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.0001}"
 EXTRA_ARGS+=(--weight_decay "${WEIGHT_DECAY}")
 CE_WEIGHT="${CE_WEIGHT:-0.3}"
@@ -218,6 +229,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
+  RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
   DICE_SMOOTH

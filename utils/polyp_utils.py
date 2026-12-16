@@ -136,7 +136,8 @@ def save_checkpoint(model, path):
     for key in list(state_dict):
         if key.rsplit(".", 1)[-1] in {"total_ops", "total_params"}:
             del state_dict[key]
-    torch.save(state_dict, path)
+    from lib.resume_training import atomic_torch_save
+    atomic_torch_save(state_dict, path)
 
 
 # 从磁盘加载模型参数，兼容纯 state_dict 和两种常见的外层字典格式。

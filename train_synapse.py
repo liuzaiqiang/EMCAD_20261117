@@ -35,6 +35,7 @@ from lib.experiment_paths import make_experiment_dir
 # trainer_synapse 承担 DataLoader、损失、反向传播、验证和 checkpoint 保存。
 from trainer import trainer_synapse
 from lib.training_options import add_optimizer_options
+from lib.resume_training import add_resume_options, configure_resume
 from utils.synapse_candidate_selection import validate_topk_config
 
 # 创建参数解析器；下方所有 add_argument 都把一个可配置项注册到该解析器。
@@ -124,7 +125,8 @@ parser.add_argument('--val_num_workers', type=int, default=None)
 parser.add_argument('--dice_smooth', type=float, default=1e-5)
 parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=1)
 add_optimizer_options(parser, add_scheduler=True)
-args = parser.parse_args()
+add_resume_options(parser)
+args = configure_resume(parser.parse_args())
 if args.dice_smooth <= 0:
     raise ValueError('dice_smooth must be positive')
 if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:
@@ -202,7 +204,7 @@ if __name__ == "__main__":
     model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
-                     encoder=args.encoder, pretrain=not args.no_pretrain, pretrained_dir=args.pretrained_dir)
+                     encoder=args.encoder, pretrain=not args.no_pretrain and not args.resume_from, pretrained_dir=args.pretrained_dir)
 
     # 把模型参数移动到默认 CUDA 设备；本入口没有 CPU 回退，因此无 CUDA 时会直接报错。
     model.cuda()

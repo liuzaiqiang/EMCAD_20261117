@@ -589,6 +589,7 @@ def get_loader(
         color_image=True,
         # DataLoader 主随机种子。
         seed=2222,
+        persistent_workers=None,
         aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 创建严格图像/掩膜 ID 配对的数据集。
@@ -642,8 +643,6 @@ def get_loader(
             else isic_eval_collate
         ),
         # worker>0 时跨 epoch 保持子进程，减少重复启动开销。
-        persistent_workers=(
-            # 0 worker 时必须为 False。
-                int(num_workers) > 0
-        ),
+        persistent_workers=(int(num_workers) > 0 if persistent_workers is None
+                             else bool(persistent_workers) and int(num_workers) > 0),
     )

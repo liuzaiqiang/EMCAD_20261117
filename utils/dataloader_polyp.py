@@ -530,6 +530,7 @@ def get_loader(
         seed=2222,
         # 仅用于 DSB18 等实例级标注的显式并集合并。
         merge_instance_masks=False,
+        persistent_workers=None,
         aug_rotation_limit=90, aug_rotate_prob=0.5, aug_vertical_flip_prob=0.5, aug_horizontal_flip_prob=0.5,
 ):
     # 创建经过严格 stem 配对的数据集。
@@ -585,5 +586,6 @@ def get_loader(
             else polyp_eval_collate
         ),
         # 有 worker 时保持进程跨 epoch 存活，0 worker 时必须为 False。
-        persistent_workers=int(num_workers) > 0,
+        persistent_workers=(int(num_workers) > 0 if persistent_workers is None
+                             else bool(persistent_workers) and int(num_workers) > 0),
     )

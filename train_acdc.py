@@ -49,6 +49,8 @@ from torchvision import transforms
 # tqdm 展示训练和验证进度。
 from tqdm import tqdm
 from lib.training_options import add_optimizer_options, build_optimizer, build_scheduler
+from lib.resume_training import (add_resume_options, configure_resume, atomic_torch_save,
+                                 restore_resume, save_resume)
 
 # acdc_utils 汇总 ACDC 专用模型构建、损失、推理、指标、种子与 checkpoint 兼容逻辑。
 from utils.acdc_utils import (
@@ -171,6 +173,7 @@ def parse_args():
     parser.add_argument('--dice_smooth', type=float, default=1e-5)
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
+    add_resume_options(parser)
     args = parser.parse_args()
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
@@ -205,7 +208,7 @@ def save_state_dict(model, path):
         if key.rsplit(".", 1)[-1] in {"total_ops", "total_params"}:
             del state_dict[key]
     # torch.save 使用 PyTorch 序列化格式写入指定 .pth。
-    torch.save(state_dict, path)
+    atomic_torch_save(state_dict, path)
 
 
 # 把一次验证的所有病例行追加到 CSV；同一文件可累积多个 epoch。
@@ -301,7 +304,7 @@ def validate(args, model, device, csv_path, epoch):
 # ACDC 训练总控函数，负责从参数检查一直运行到打印 best checkpoint 路径。
 def main():
     # 读取命令行配置。
-    args = parse_args()
+    args = configure_resume(parse_args())
     # 防御性检查：ACDC 标签约定必须始终是背景+3个结构共 4 类。
     if ACDC_NUM_CLASSES != 4:
         # 常量被意外改动时立即停止，避免用错误输出通道静默训练。
@@ -407,7 +410,7 @@ def main():
     logging.info("train slices=%d batches=%d", len(train_dataset), len(trainloader))
 
     # 按结构参数创建 4 类 EMCADNet；pretrain=True 时加载编码器 ImageNet 权重。
-    model = build_model(args, pretrain=not args.no_pretrain)
+    model = build_model(args, pretrain=not args.no_pretrain and not args.resume_from)
     # 若提供 checkpoint，则用其模型参数覆盖当前初始化。
     if args.checkpoint:
         # 只恢复模型 state_dict；优化器、scaler、global_step 和 best_dice 均重新开始。
@@ -445,15 +448,20 @@ def main():
     # 验证明细 CSV 的固定路径。
     valid_csv = os.path.join(snapshot_path, "validation_metrics.csv")
 
-    # epoch 使用零基索引 0..max_epochs-1；日志和文件名通常再加 1 显示人类轮次。
-    for epoch in range(args.max_epochs):
+    loaders = {"train": trainloader}
+    start_epoch, global_step, selection = restore_resume(
+        args, snapshot_path, model, optimizer, scheduler, scaler, loaders)
+    if selection:
+        best_dice = selection["best_dice"]
+    # 一基轮次；恢复后从已完成轮次的下一轮开始。
+    for epoch in range(start_epoch, args.max_epochs + 1):
         # 每轮开头切回 train 模式；这也修复上一轮 validate 留下的 eval 状态。
-        with run_phase("train", "ACDC", epoch=epoch + 1, model=model):
+        with run_phase("train", "ACDC", epoch=epoch, model=model):
             model.train()
             # 收集本 epoch 每个已处理 batch 的标量 loss，用于计算 epoch 均值。
             epoch_losses = []
-            # 创建批次进度条，显示当前人类轮次 epoch+1/max_epochs。
-            progress = tqdm(trainloader, desc="epoch {}/{}".format(epoch + 1, args.max_epochs))
+            # 创建批次进度条，显示当前人类轮次 epoch/max_epochs。
+            progress = tqdm(trainloader, desc="epoch {}/{}".format(epoch, args.max_epochs))
             # 逐批读取字典；sampled['image']=[B,1,H,W]，sampled['label']=[B,H,W]。
             for batch_index, sampled in enumerate(progress):
                 # smoke test 上限：正数 N 表示仅处理索引 0..N-1 的 N 个 batch。
@@ -520,10 +528,10 @@ def main():
                 raise RuntimeError("No ACDC training batches were processed")
             # 计算本 epoch 所有已处理 batch 的算术平均 loss。
             mean_loss = float(np.mean(epoch_losses))
-            # 写入文本日志，epoch+1 使用一基轮次。
-            logging.info("epoch=%d train_loss=%.6f", epoch + 1, mean_loss)
+            # 写入文本日志，epoch 使用一基轮次。
+            logging.info("epoch=%d train_loss=%.6f", epoch, mean_loss)
             # 写入 TensorBoard epoch 级 loss 曲线。
-            writer.add_scalar("train/epoch_loss", mean_loss, epoch + 1)
+            writer.add_scalar("train/epoch_loss", mean_loss, epoch)
         # 每轮 last.pth 保存已停用，保留原调用便于审核。
         # 每轮覆盖 last.pth，始终代表最新完成 epoch 的裸模型参数。
         # save_state_dict(model, os.path.join(snapshot_path, "last.pth"))
@@ -532,14 +540,14 @@ def main():
             scheduler.step()
 
         # 达到验证间隔或最后一轮时执行完整病例验证。
-        if (epoch + 1) % args.validate_every == 0 or epoch + 1 == args.max_epochs:
+        if (epoch) % args.validate_every == 0 or epoch == args.max_epochs:
             # validate 返回病例宏平均后的总体 mean Dice，并把每病例明细追加到 CSV。
-            with run_phase("validate", "ACDC", epoch=epoch + 1, model=model):
-                mean_dice = validate(args, model, device, valid_csv, epoch + 1)
+            with run_phase("validate", "ACDC", epoch=epoch, model=model):
+                mean_dice = validate(args, model, device, valid_csv, epoch)
                 # 记录验证指标。
-                logging.info("epoch=%d validation_mean_dice=%.6f", epoch + 1, mean_dice)
+                logging.info("epoch=%d validation_mean_dice=%.6f", epoch, mean_dice)
                 # 写入 TensorBoard 验证曲线。
-                writer.add_scalar("valid/mean_dice", mean_dice, epoch + 1)
+                writer.add_scalar("valid/mean_dice", mean_dice, epoch)
                 # 当前结果大于或等于历史最好时更新；相等也会覆盖 best.pth。
                 if mean_dice >= best_dice:
                     # 更新内存中的最好分数。
@@ -551,15 +559,18 @@ def main():
 
         # 中间 epoch_N.pth 保存已停用，保留原代码便于审核。
         # 到达定期保存间隔或最后一轮时创建不会被覆盖的 epoch_N.pth。
-        # if (epoch + 1) % args.save_every == 0 or epoch + 1 == args.max_epochs:
+        # if (epoch) % args.save_every == 0 or epoch == args.max_epochs:
         #     # 调用跨单卡/多卡统一的保存函数。
         #     save_state_dict(
         #         # 当前模型。
         #         model,
         #         # 文件名使用一基轮次，例如 epoch_50.pth。
-        #         os.path.join(snapshot_path, "epoch_{}.pth".format(epoch + 1)),
+        #         os.path.join(snapshot_path, "epoch_{}.pth".format(epoch)),
         #         # 保存调用结束。
         #     )
+
+        save_resume(args, snapshot_path, epoch, global_step, model, optimizer,
+                    scheduler, scaler, loaders, {"best_dice": best_dice}, writer)
 
     # 训练全部完成后刷新并关闭 TensorBoard 文件。
     writer.close()
