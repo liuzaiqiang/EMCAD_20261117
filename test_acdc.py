@@ -29,6 +29,7 @@ import numpy as np
 # torch 构建模型、选择设备并运行推理。
 import torch
 import time
+from lib.ddxx_options import add_ddxx_options, finalize_ddxx_train, restore_ddxx_test, ddxx_kwargs
 from lib.run_logging import run_phase
 from lib.test_output_paths import prepare_test_output
 from lib.pretrained_paths import DEFAULT_PVT_DIR
@@ -121,6 +122,7 @@ def parse_args():
     # 出现后把离散预测类别图保存为压缩 NPZ。
     parser.add_argument("--save_npz", action="store_true")
     # 实际解析命令行。
+    add_ddxx_options(parser)
     return parser.parse_args()
 
 
@@ -133,6 +135,7 @@ def restore_checkpoint_config(args):
         )
     with config_path.open("r", encoding="utf-8") as stream:
         config = json.load(stream)
+    restore_ddxx_test(args, config)
 
     options = {
         "encoder": "--encoder",
