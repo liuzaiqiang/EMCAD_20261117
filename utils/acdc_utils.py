@@ -20,6 +20,7 @@ from lib.benchmarking import synchronize
 
 # 复用项目统一的编码器 + EMCAD 解码器封装。
 from lib.networks import EMCADNet
+from lib.ddxx_options import ddxx_kwargs
 
 # ACDC 的网络输出共四类：背景、右心室、心肌、左心室。
 ACDC_NUM_CLASSES = 4
@@ -69,6 +70,7 @@ def build_model(args, pretrain):
         pretrain=pretrain,
         # 本地 PVT 权重目录。
         pretrained_dir=args.pretrained_dir,
+        **ddxx_kwargs(args),
     )
 
 

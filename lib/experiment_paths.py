@@ -48,6 +48,11 @@ def make_experiment_dir(args, family, output_root=None):
     if root.name.lower() == str(family).lower():
         root = root.parent
 
+    # Direct Python entry: segregate active research runs; original baseline path preserved.
+    if getattr(args, "use_module1", 0) or getattr(args, "use_module2", 0):
+        mode = "module_ab" if args.use_module1 and args.use_module2 else ("module_a" if args.use_module1 else "module_b")
+        root = root / mode
+
     dataset = _value(args, "dataset_name", _value(args, "dataset", family))
     values = [
         ("dataset", dataset),
