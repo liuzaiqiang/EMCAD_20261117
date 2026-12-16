@@ -95,6 +95,10 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
+source "${PROJECT_DIR}/sh/ddxx_options.sh"
+ddxx_options test
+test -f "${PROJECT_DIR}/test_synapse.py" || { echo "[ERROR] Missing Python entry" >&2; exit 2; }
+"${PYTHON_BIN}" -m lib.ddxx_options "${DDXX_ARGS[@]}"
 EXTRA_ARGS=()
 SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
 case "${SAVE_VOLUMES}" in
@@ -112,6 +116,7 @@ Z_SPACING="${Z_SPACING:-1}"
 EXTRA_ARGS+=(--z_spacing "${Z_SPACING}")
 
 PARAM_NAMES=(
+  DDXX_MODE DDXX_CONFIG
   NUM_WORKERS Z_SPACING
   SAVE_VOLUMES DETERMINISTIC SEED
 
@@ -143,6 +148,7 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
   "${EXPORT_FLAGS[@]}" \
+  "${DDXX_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
