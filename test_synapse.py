@@ -10,6 +10,7 @@
 
 # argparse 解析测试路径、网络结构和保存选项。
 import argparse
+from lib.ddxx_options import add_ddxx_options, finalize_ddxx_train, restore_ddxx_test, ddxx_kwargs
 from lib.run_logging import run_phase
 from utils.checkpoint_stats import without_profiling_stats
 from lib.test_output_paths import prepare_test_output
@@ -136,6 +137,7 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
 parser.add_argument('--num_workers', type=int, default=0)
 parser.add_argument('--z_spacing', type=float, default=1.0)
+add_ddxx_options(parser)
 args = parser.parse_args()
 if not args.train_config:
     args.train_config = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), 'config.json')
@@ -147,6 +149,7 @@ if args.train_config:
         raise FileNotFoundError('Training config not found: {}'.format(args.train_config))
     with open(args.train_config, 'r', encoding='utf-8') as config_stream:
         training_config = json.load(config_stream)
+    restore_ddxx_test(args, training_config)
     if training_config.get('dataset', 'Synapse') != 'Synapse':
         raise ValueError('The selected training config is not for Synapse: {}'.format(args.train_config))
     config_keys_to_restore = (
@@ -329,7 +332,7 @@ if __name__ == "__main__":
     model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
-                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir)
+                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir, **ddxx_kwargs(args))
     # 把模型移到默认 GPU；本测试入口没有 CPU 回退。
     model.cuda()
 
