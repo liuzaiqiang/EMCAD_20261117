@@ -100,6 +100,12 @@ def test_resume_matches_uninterrupted_and_preserves_historical_best(tmp_path):
     save_resume(resumed_args, new, 4, 16, model2, optimizer2, scheduler2, None,
                 loaders2, selection)
     assert _load_trusted(new / LATEST)["completed_epoch"] == 4
+    import lib.resume_training as resume
+    if resume.fcntl is not None:
+        assert not (run / LATEST).exists()
+        assert list((run / "resume_snapshots").iterdir()) == []
+    assert (run / "best.pth").is_file()
+    assert (run / "validation_metrics.csv").is_file()
 
 
 def test_bad_checkpoint_and_wrong_seed_rejected(tmp_path):
@@ -159,3 +165,109 @@ def test_save_timing_and_legacy_config_compatibility(tmp_path, caplog):
     restored = restore_resume(config(resume_from=str(source / LATEST)), dest,
                               model, optimizer, scheduler, None, loaders)
     assert restored[:2] == (3, 8)
+
+
+def test_single_latest_and_cleanup_scope(tmp_path, caplog):
+    model, optimizer, scheduler, loaders = build()
+    run = tmp_path / "run"
+    run.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / LATEST).write_bytes(b"unrelated experiment")
+    atomic_torch_save(model.state_dict(), run / "best.pth")
+    atomic_torch_save(model.state_dict(), run / "epoch_001_valdice_85.pth")
+    args = config(resume_save_every=1)
+    epoch_step(model, optimizer, scheduler, loaders)
+    save_resume(args, run, 1, 4, model, optimizer, scheduler, None, loaders, {})
+    old = run / _load_trusted(run / LATEST)["artifact_folder"]
+    unrelated = old.parent / "epoch_user_notes"
+    unrelated.mkdir()
+    (unrelated / "keep.txt").write_text("keep")
+    epoch_step(model, optimizer, scheduler, loaders)
+    with caplog.at_level(logging.INFO):
+        save_resume(args, run, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    assert _load_trusted(run / LATEST)["completed_epoch"] == 2
+    assert not old.exists()
+    assert len(list(run.glob("resume*.pth"))) == 1
+    assert (run / "best.pth").is_file()
+    assert (run / "epoch_001_valdice_85.pth").is_file()
+    assert (unrelated / "keep.txt").read_text() == "keep"
+    assert (other / LATEST).read_bytes() == b"unrelated experiment"
+    assert "RESUME_OLD_CHECKPOINT_REPLACED" in caplog.text
+
+
+def test_failed_new_save_keeps_source_and_snapshot(tmp_path, monkeypatch):
+    import lib.resume_training as resume
+    if resume.fcntl is None:
+        pytest.skip("cross-directory cleanup requires Linux/POSIX locking")
+    model, optimizer, scheduler, loaders = build()
+    source = tmp_path / "source"
+    dest = tmp_path / "dest"
+    source.mkdir()
+    dest.mkdir()
+    args = config()
+    epoch_step(model, optimizer, scheduler, loaders)
+    epoch_step(model, optimizer, scheduler, loaders)
+    save_resume(args, source, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    old = source / _load_trusted(source / LATEST)["artifact_folder"]
+    resumed = config(resume_from=str(source / LATEST))
+    restore_resume(resumed, dest, model, optimizer, scheduler, None, loaders)
+    original = resume.atomic_torch_save
+    def fail(*args, **kwargs):
+        raise OSError("injected write failure")
+    monkeypatch.setattr(resume, "atomic_torch_save", fail)
+    with pytest.raises(OSError, match="injected"):
+        save_resume(resumed, dest, 4, 16, model, optimizer, scheduler, None, loaders, {})
+    assert (source / LATEST).is_file() and old.is_dir()
+    assert not (dest / LATEST).exists()
+    monkeypatch.setattr(resume, "atomic_torch_save", original)
+    save_resume(resumed, dest, 4, 16, model, optimizer, scheduler, None, loaders, {})
+    assert (dest / LATEST).is_file()
+    assert not (source / LATEST).exists() and not old.exists()
+
+
+def test_changed_source_is_never_retired(tmp_path, caplog):
+    import lib.resume_training as resume
+    if resume.fcntl is None:
+        pytest.skip("cross-directory cleanup requires Linux/POSIX locking")
+    model, optimizer, scheduler, loaders = build()
+    source = tmp_path / "source"
+    dest = tmp_path / "dest"
+    source.mkdir()
+    dest.mkdir()
+    args = config(resume_save_every=1)
+    epoch_step(model, optimizer, scheduler, loaders)
+    save_resume(args, source, 1, 4, model, optimizer, scheduler, None, loaders, {})
+    resumed = config(resume_from=str(source / LATEST))
+    restore_resume(resumed, dest, model, optimizer, scheduler, None, loaders)
+    # Simulate the source run having independently published a newer checkpoint.
+    epoch_step(model, optimizer, scheduler, loaders)
+    save_resume(args, source, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    current = source / _load_trusted(source / LATEST)["artifact_folder"]
+    with caplog.at_level(logging.WARNING):
+        save_resume(resumed, dest, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    assert "source_changed" in caplog.text
+    assert _load_trusted(source / LATEST)["completed_epoch"] == 2
+    assert current.is_dir() and (dest / LATEST).is_file()
+
+
+def test_failed_same_directory_save_preserves_previous(tmp_path, monkeypatch):
+    import lib.resume_training as resume
+    model, optimizer, scheduler, loaders = build()
+    args = config(resume_save_every=1)
+    epoch_step(model, optimizer, scheduler, loaders)
+    save_resume(args, tmp_path, 1, 4, model, optimizer, scheduler, None, loaders, {})
+    old = tmp_path / _load_trusted(tmp_path / LATEST)["artifact_folder"]
+    original = resume.atomic_torch_save
+    def fail(*args, **kwargs):
+        raise OSError("injected write failure")
+    monkeypatch.setattr(resume, "atomic_torch_save", fail)
+    with pytest.raises(OSError, match="injected"):
+        save_resume(args, tmp_path, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    assert _load_trusted(tmp_path / LATEST)["completed_epoch"] == 1
+    assert old.is_dir()
+    monkeypatch.setattr(resume, "atomic_torch_save", original)
+    save_resume(args, tmp_path, 2, 8, model, optimizer, scheduler, None, loaders, {})
+    assert _load_trusted(tmp_path / LATEST)["completed_epoch"] == 2
+    assert len(list((tmp_path / "resume_snapshots").iterdir())) == 1
+    assert not old.exists()
