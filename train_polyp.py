@@ -1,3 +1,4 @@
+from lib.ddxx_options import add_ddxx_options, finalize_ddxx_train, restore_ddxx_test, ddxx_kwargs
 from lib.run_logging import run_phase
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
@@ -429,7 +430,8 @@ def parse_args():
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     add_optimizer_options(parser)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_ddxx_options(parser)
+    args = finalize_ddxx_train(parser.parse_args())
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:
