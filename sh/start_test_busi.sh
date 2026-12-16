@@ -138,6 +138,10 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
+source "${PROJECT_DIR}/sh/ddxx_options.sh"
+ddxx_options test
+test -f "${PROJECT_DIR}/test_busi.py" || { echo "[ERROR] Missing Python entry" >&2; exit 2; }
+"${PYTHON_BIN}" -m lib.ddxx_options "${DDXX_ARGS[@]}"
 EXTRA_ARGS=()
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
@@ -155,6 +159,7 @@ THRESHOLD="${THRESHOLD:-}"
 if [[ -n "${THRESHOLD}" ]]; then EXTRA_ARGS+=(--threshold "${THRESHOLD}"); fi
 
 PARAM_NAMES=(
+  DDXX_MODE DDXX_CONFIG
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED THRESHOLD
 
   MODEL_TRACE
@@ -191,6 +196,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
+  "${DDXX_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
