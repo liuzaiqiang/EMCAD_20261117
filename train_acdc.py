@@ -474,6 +474,11 @@ def main():
                         # 损失调用结束，loss 为带梯度的标量 Tensor。
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
+                if args.mechanism_enabled:
+                    from lib.mechanism import blend
+                    final_loss = supervised_loss(outputs, labels, "last_layer", ce_loss, dice_loss, args.ce_weight, args.dice_weight)
+                    loss = blend(loss, final_loss, args.supervision, len(outputs),
+                                 epoch / max(1, args.max_epochs - 1), args.mechanism_strength)
                 loss = add_auxiliary_loss(loss, research_aux, labels)
                 scaler.scale(loss).backward()
                 # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。

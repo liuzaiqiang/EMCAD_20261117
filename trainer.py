@@ -411,6 +411,11 @@ def trainer_synapse(args, model, snapshot_path):
                     loss += (w_ce * loss_ce + w_dice * loss_dice)
 
                 # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                if args.mechanism_enabled:
+                    from lib.mechanism import blend
+                    final_loss = w_ce * ce_loss(P[-1].float(), label_batch.long()) + w_dice * dice_loss(P[-1].float(), label_batch, softmax=True)
+                    loss = blend(loss, final_loss, args.supervision, len(P),
+                                 epoch_num / max(1, args.max_epochs - 1), args.mechanism_strength)
                 loss = add_auxiliary_loss(loss, research_aux, label_batch)
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
