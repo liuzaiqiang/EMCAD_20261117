@@ -229,7 +229,7 @@ class EMCADNet(nn.Module):
     # 调用 model.eval()、torch.no_grad() 以及选择最终预测头，仍由测试脚本负责。
     # -------------------------------------------------------------------------
     # 输入 x 约定为 (B,C,H,W)；mode 当前不改变返回值，训练策略由外部 trainer 决定。
-    def forward(self, x, mode='test', return_research_aux=False):
+    def forward(self, x, mode='test', return_research_aux=False, mechanism=None):
         research_image = x
         # 只在 C=1 时使用可学习适配器；已经是 RGB/C=3 时直接送入编码器。
         if x.size()[1] == 1:
@@ -278,7 +278,8 @@ class EMCADNet(nn.Module):
         outputs = [p4, p3, p2, p1]
         aux = {}
         if hasattr(self, 'research_pair'):
-            outputs, aux = self.research_pair.refine(research_image, dec_outs, native, outputs)
+            outputs, aux = self.research_pair.refine(research_image, dec_outs, native, outputs,
+                                                     mechanism if self.training and return_research_aux else None)
         return (outputs, aux) if return_research_aux else outputs
 
 

@@ -456,7 +456,11 @@ def main():
                 with autocast(enabled=scaler.is_enabled()):
                     # EMCAD 训练前向并统一转成 list；典型 4 个输出均为 [B,4,224,224] logits。
                     from lib.research_261129 import train_forward, add_auxiliary_loss
-                    outputs, research_aux = train_forward(model, images)
+                    if args.mechanism_enabled:
+                        option = args.mechanism_strength
+                        outputs, research_aux = model(images, mode="train", return_research_aux=True, mechanism=option)
+                    else:
+                        outputs, research_aux = train_forward(model, images)
                     # 按监督策略组合输出，每组计算 0.3*CE+0.7*Dice，再把所有组相加。
                     loss = supervised_loss(
                         # 四级 logits 列表。
@@ -475,6 +479,9 @@ def main():
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
                 loss = add_auxiliary_loss(loss, research_aux, labels)
+                if args.mechanism_enabled:
+                    from lib.mechanism import penalty
+                    loss = loss + args.mechanism_strength * 0.2 * penalty(research_aux, labels[:, 0] if labels.ndim == 4 else labels)
                 scaler.scale(loss).backward()
                 # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。
                 scaler.step(optimizer)

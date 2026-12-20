@@ -77,6 +77,18 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    enabled = os.environ.get("MECHANISM_ENABLED", "0")
+    if enabled not in ("0", "1"):
+        raise ValueError("MECHANISM_ENABLED must be 0 or 1")
+    args.mechanism_enabled = int(enabled)
+    args.mechanism_name = "RGS"
+    if args.mechanism_enabled:
+        if not args.research_flags["PointRend"]:
+            raise ValueError("This mechanism requires POINTREND_ENABLED=1")
+        args.mechanism_strength = float(os.environ.get("MECHANISM_STRENGTH", "0.25"))
+        if not 0 < args.mechanism_strength <= 1:
+            raise ValueError("MECHANISM_STRENGTH must be in (0, 1]")
+    print("MECHANISM", args.mechanism_name, enabled, getattr(args, "mechanism_strength", None))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
@@ -181,7 +193,7 @@ class PointRend(nn.Module):
     @staticmethod
     def sample(x,coords):
         return F.grid_sample(x.float(),coords[:,:,None],align_corners=False,padding_mode="border").squeeze(3).to(x.dtype)
-    def forward(self,coarse,adjacent,feature,image):
+    def forward(self,coarse,adjacent,feature,image,mechanism=None):
         base=coarse
         refined=base
         fine=self.detail(feature)
@@ -216,6 +228,8 @@ class PointRend(nn.Module):
             updated=current+self.mlp(values).to(current.dtype)
             refined=refined.flatten(2).scatter(2,idx[:,None].expand(-1,k,-1),updated).reshape(b,k,h,w)
             result={"point_logits":updated,"point_indices":idx}
+            if self.training and mechanism is not None:
+                result["before"] = current.detach()
         return refined,result
 
 class UACA(nn.Module):
@@ -434,7 +448,7 @@ class ResearchPair(nn.Module):
                 d=m["WTConv"][1](d)
             features.append(d)
         return features
-    def refine(self,image,features,native,outputs):
+    def refine(self,image,features,native,outputs,mechanism=None):
         m=self.blocks
         current=native[-1]
         aux={}
@@ -443,7 +457,7 @@ class ResearchPair(nn.Module):
         if "ARA" in m:
             current=m["ARA"](features[-1],current,native[-2])
         if "PointRend" in m:
-            final,aux=m["PointRend"](current,native[-2],features[-1],image)
+            final,aux=m["PointRend"](current,native[-2],features[-1],image,mechanism)
         else:
             final=resize(current,outputs[-1].shape[-2:])
         if "FRD" in m:

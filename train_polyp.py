@@ -961,7 +961,11 @@ def main():
                             enabled=scaler.is_enabled()
                     ):
                         from lib.research_261129 import train_forward, add_auxiliary_loss
-                        outputs, research_aux = train_forward(model, scaled_images)
+                        if args.mechanism_enabled:
+                            option = args.mechanism_strength
+                            outputs, research_aux = model(scaled_images, mode="train", return_research_aux=True, mechanism=option)
+                        else:
+                            outputs, research_aux = train_forward(model, scaled_images)
 
                         loss = supervised_structure_loss(
                             outputs,
@@ -970,6 +974,9 @@ def main():
                         )
 
                     loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
+                    if args.mechanism_enabled:
+                        from lib.mechanism import penalty
+                        loss = loss + args.mechanism_strength * 0.2 * penalty(research_aux, scaled_masks[:, 0] if scaled_masks.ndim == 4 else scaled_masks)
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
 
