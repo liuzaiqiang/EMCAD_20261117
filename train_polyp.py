@@ -961,7 +961,13 @@ def main():
                             enabled=scaler.is_enabled()
                     ):
                         from lib.research_261129 import train_forward, add_auxiliary_loss
-                        outputs, research_aux = train_forward(model, scaled_images)
+                        if args.mechanism_enabled:
+                            option = args.mechanism_strength
+                            from lib.mechanism import hard_ratio
+                            option = hard_ratio((epoch - 1) / max(1, args.max_epochs - 1), option)
+                            outputs, research_aux = model(scaled_images, mode="train", return_research_aux=True, mechanism=option)
+                        else:
+                            outputs, research_aux = train_forward(model, scaled_images)
 
                         loss = supervised_structure_loss(
                             outputs,
