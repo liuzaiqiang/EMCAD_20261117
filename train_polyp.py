@@ -976,7 +976,8 @@ def main():
                     loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
                     if args.mechanism_enabled:
                         from lib.mechanism import coarse_loss
-                        loss = loss + args.mechanism_strength * coarse_loss(research_aux["coarse_heads"], scaled_masks)
+                        loss = loss + args.mechanism_strength * coarse_loss(
+                            research_aux["coarse_heads"], scaled_masks, research_aux.get("point_indices"))
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
 

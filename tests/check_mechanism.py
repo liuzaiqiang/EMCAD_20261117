@@ -33,7 +33,7 @@ def check(k, enabled):
     if enabled:
         loss = add_auxiliary_loss(loss, aux, y)
         from lib.mechanism import coarse_loss
-        loss += option * coarse_loss(aux["coarse_heads"], y)
+        loss += option * coarse_loss(aux["coarse_heads"], y, aux.get("point_indices"))
     else:
         loss = add_auxiliary_loss(loss, aux, y)
     assert torch.isfinite(loss)

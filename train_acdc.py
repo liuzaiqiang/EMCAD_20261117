@@ -481,7 +481,8 @@ def main():
                 loss = add_auxiliary_loss(loss, research_aux, labels)
                 if args.mechanism_enabled:
                     from lib.mechanism import coarse_loss
-                    loss = loss + args.mechanism_strength * coarse_loss(research_aux["coarse_heads"], labels)
+                    loss = loss + args.mechanism_strength * coarse_loss(
+                        research_aux["coarse_heads"], labels, research_aux.get("point_indices"))
                 scaler.scale(loss).backward()
                 # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。
                 scaler.step(optimizer)

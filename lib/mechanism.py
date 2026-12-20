@@ -1,4 +1,4 @@
-"""RMMS · 原生尺度软标签监督。对 p4、p3、p2 三个原生粗尺度头追加面积占比软标签交叉熵，三头取均值后乘以参数值。保留原有全分辨率损失。"""
+"""Supervise mixed coarse cells according to subcell variation and point coverage."""
 import torch
 import torch.nn.functional as F
 
@@ -10,12 +10,31 @@ def distribution(target, channels):
     return F.one_hot(labels.long(), channels).permute(0, 3, 1, 2).float()
 
 
-def soft_ce(logits, target):
-    if logits.shape[1] == 1:
-        return F.binary_cross_entropy_with_logits(logits.float(), target)
-    return -(target * logits.float().log_softmax(1)).sum(1).mean()
+@torch.no_grad()
+def cell_targets(y, size, selected):
+    children = F.adaptive_avg_pool2d(y, (2 * size[0], 2 * size[1]))
+    parent = F.avg_pool2d(children, 2)
+    # For binary labels the omitted background contributes the same absolute difference.
+    variation = (children - F.interpolate(parent, scale_factor=2, mode="nearest")).abs().sum(1, keepdim=True)
+    if y.size(1) > 1:
+        variation = variation * 0.5
+    uncovered = 1 if selected is None else 1 - F.adaptive_avg_pool2d(selected, size)
+    weights = 1 + F.avg_pool2d(variation, 2) * uncovered
+    return parent, weights / weights.mean((2, 3), keepdim=True)
 
 
-def coarse_loss(heads, target):
-    y = distribution(target, heads[0].shape[1])
-    return sum(soft_ce(z, F.adaptive_avg_pool2d(y, z.shape[-2:])) for z in heads) / len(heads)
+def coarse_loss(heads, target, indices=None):
+    y = distribution(target, heads[0].size(1))
+    selected = None
+    if indices is not None:
+        selected = torch.zeros_like(y[:, :1], memory_format=torch.contiguous_format)
+        selected.flatten(1).scatter_(1, indices, 1.0)
+    losses = []
+    for z in heads:
+        labels, weights = cell_targets(y, z.shape[-2:], selected)
+        if z.size(1) == 1:
+            ce = F.binary_cross_entropy_with_logits(z.float(), labels, reduction="none")
+        else:
+            ce = -(labels * z.float().log_softmax(1)).sum(1, keepdim=True)
+        losses.append((ce * weights).mean())
+    return torch.stack(losses).mean()

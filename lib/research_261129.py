@@ -83,6 +83,7 @@ def capture_training_flags(args):
     args.mechanism_enabled = int(enabled)
     args.mechanism_name = "RMMS"
     if args.mechanism_enabled:
+        args.mechanism_revision = 2
         args.mechanism_strength = float(os.environ.get("MECHANISM_STRENGTH", "0.1"))
         if not 0 < args.mechanism_strength <= 1:
             raise ValueError("MECHANISM_STRENGTH must be in (0, 1]")

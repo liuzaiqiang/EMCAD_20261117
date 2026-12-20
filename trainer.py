@@ -418,7 +418,8 @@ def trainer_synapse(args, model, snapshot_path):
                 loss = add_auxiliary_loss(loss, research_aux, label_batch)
                 if args.mechanism_enabled:
                     from lib.mechanism import coarse_loss
-                    loss = loss + args.mechanism_strength * coarse_loss(research_aux["coarse_heads"], label_batch)
+                    loss = loss + args.mechanism_strength * coarse_loss(
+                        research_aux["coarse_heads"], label_batch, research_aux.get("point_indices"))
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
                 loss.backward()
