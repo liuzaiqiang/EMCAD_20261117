@@ -414,7 +414,7 @@ def trainer_synapse(args, model, snapshot_path):
                 if args.mechanism_enabled:
                     from lib.mechanism import blend
                     final_loss = w_ce * ce_loss(P[-1].float(), label_batch.long()) + w_dice * dice_loss(P[-1].float(), label_batch, softmax=True)
-                    loss = blend(loss, final_loss, args.supervision, len(P),
+                    loss = blend(loss, final_loss, args.supervision, P, label_batch, research_aux.get("point_indices"),
                                  epoch_num / max(1, args.max_epochs - 1), args.mechanism_strength)
                 loss = add_auxiliary_loss(loss, research_aux, label_batch)
                 optimizer.zero_grad()

@@ -85,6 +85,7 @@ def capture_training_flags(args):
     if args.mechanism_enabled:
         if args.supervision not in ("paper", "deep_supervision", "mutation"):
             raise ValueError("PCDS requires multi-head supervision")
+        args.mechanism_revision = 2
         args.mechanism_strength = float(os.environ.get("MECHANISM_STRENGTH", "0.15"))
         if not 0 < args.mechanism_strength <= 1:
             raise ValueError("MECHANISM_STRENGTH must be in (0, 1]")

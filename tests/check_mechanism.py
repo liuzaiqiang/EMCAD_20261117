@@ -32,7 +32,7 @@ def check(k, enabled):
     loss = sum(z.square().mean() for z in outputs)
     if enabled:
         from lib.mechanism import blend
-        loss = blend(loss, outputs[-1].square().mean(), "deep_supervision", 4, 1, option)
+        loss = blend(loss, outputs[-1].square().mean(), "deep_supervision", outputs, y, aux.get("point_indices"), 1, option)
         loss = add_auxiliary_loss(loss, aux, y)
     else:
         loss = add_auxiliary_loss(loss, aux, y)

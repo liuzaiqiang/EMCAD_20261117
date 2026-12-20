@@ -477,7 +477,7 @@ def main():
                 if args.mechanism_enabled:
                     from lib.mechanism import blend
                     final_loss = supervised_loss(outputs, labels, "last_layer", ce_loss, dice_loss, args.ce_weight, args.dice_weight)
-                    loss = blend(loss, final_loss, args.supervision, len(outputs),
+                    loss = blend(loss, final_loss, args.supervision, outputs, labels, research_aux.get("point_indices"),
                                  epoch / max(1, args.max_epochs - 1), args.mechanism_strength)
                 loss = add_auxiliary_loss(loss, research_aux, labels)
                 scaler.scale(loss).backward()

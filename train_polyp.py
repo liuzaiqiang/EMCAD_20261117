@@ -972,7 +972,7 @@ def main():
                     if args.mechanism_enabled:
                         from lib.mechanism import blend
                         final_loss = supervised_structure_loss(outputs, scaled_masks, "last_layer")
-                        loss = blend(loss, final_loss, args.supervision, len(outputs),
+                        loss = blend(loss, final_loss, args.supervision, outputs, scaled_masks, research_aux.get("point_indices"),
                                      (epoch - 1) / max(1, args.max_epochs - 1), args.mechanism_strength)
                     loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
                     scaler.scale(loss).backward()
