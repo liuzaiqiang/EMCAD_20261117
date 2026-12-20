@@ -77,6 +77,16 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    enabled = os.environ.get("MECHANISM_ENABLED", "0")
+    if enabled not in ("0", "1"):
+        raise ValueError("MECHANISM_ENABLED must be 0 or 1")
+    args.mechanism_enabled = int(enabled)
+    args.mechanism_name = "RMMS"
+    if args.mechanism_enabled:
+        args.mechanism_strength = float(os.environ.get("MECHANISM_STRENGTH", "0.1"))
+        if not 0 < args.mechanism_strength <= 1:
+            raise ValueError("MECHANISM_STRENGTH must be in (0, 1]")
+    print("MECHANISM", args.mechanism_name, enabled, getattr(args, "mechanism_strength", None))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
