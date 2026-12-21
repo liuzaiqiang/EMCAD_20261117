@@ -285,6 +285,8 @@ def main():
     args = parse_args()
     from lib.research_261129 import capture_training_flags
     capture_training_flags(args)
+    from lib.third_config import capture_third_flags
+    capture_third_flags(args)
     # 防御性检查：ACDC 标签约定必须始终是背景+3个结构共 4 类。
     if ACDC_NUM_CLASSES != 4:
         # 常量被意外改动时立即停止，避免用错误输出通道静默训练。
@@ -432,6 +434,11 @@ def main():
     valid_csv = os.path.join(snapshot_path, "validation_metrics.csv")
 
     # epoch 使用零基索引 0..max_epochs-1；日志和文件名通常再加 1 显示人类轮次。
+    third = None
+    if args.mechanism_enabled:
+        from lib.third_mechanism import Mechanism
+        third = Mechanism(args.mechanism_strength)
+
     for epoch in range(args.max_epochs):
         # 每轮开头切回 train 模式；这也修复上一轮 validate 留下的 eval 状态。
         with run_phase("train", "ACDC", epoch=epoch + 1, model=model):
@@ -458,21 +465,26 @@ def main():
                     from lib.research_261129 import train_forward, add_auxiliary_loss
                     outputs, research_aux = train_forward(model, images)
                     # 按监督策略组合输出，每组计算 0.3*CE+0.7*Dice，再把所有组相加。
-                    loss = supervised_loss(
-                        # 四级 logits 列表。
-                        outputs,
-                        # 整数像素标签。
-                        labels,
-                        # mutation/deep_supervision/last_layer。
-                        supervision=args.supervision,
-                        # 已构造的交叉熵对象。
-                        ce_loss=ce_loss,
-                        # 已构造的 4 类 DiceLoss 对象。
-                        dice_loss=dice_loss,
-                        ce_weight=args.ce_weight,
-                        dice_weight=args.dice_weight,
-                        # 损失调用结束，loss 为带梯度的标量 Tensor。
-                    )
+                    if third is not None:
+                        loss = third.supervised(outputs,labels,args.supervision,
+                            lambda z: args.ce_weight*ce_loss(z.float(),labels.long())
+                            +args.dice_weight*dice_loss(z.float(),labels))
+                    else:
+                        loss = supervised_loss(
+                            # 四级 logits 列表。
+                            outputs,
+                            # 整数像素标签。
+                            labels,
+                            # mutation/deep_supervision/last_layer。
+                            supervision=args.supervision,
+                            # 已构造的交叉熵对象。
+                            ce_loss=ce_loss,
+                            # 已构造的 4 类 DiceLoss 对象。
+                            dice_loss=dice_loss,
+                            ce_weight=args.ce_weight,
+                            dice_weight=args.dice_weight,
+                            # 损失调用结束，loss 为带梯度的标量 Tensor。
+                        )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
                 loss = add_auxiliary_loss(loss, research_aux, labels)
                 scaler.scale(loss).backward()

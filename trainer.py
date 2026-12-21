@@ -335,6 +335,11 @@ def trainer_synapse(args, model, snapshot_path):
     iterator = tqdm(range(max_epoch), ncols=70)
 
     # 外层循环遍历 epoch_num=0..max_epoch-1。
+    third = None
+    if args.mechanism_enabled:
+        from lib.third_mechanism import Mechanism
+        third = Mechanism(args.mechanism_strength)
+
     for epoch_num in iterator:
         # 每个 epoch 开始前确保模型处于训练模式  2026-08-31 16:45新增
         with run_phase("train", args.dataset, epoch=epoch_num + 1, model=model):
@@ -385,32 +390,37 @@ def trainer_synapse(args, model, snapshot_path):
                     # 打印监督组合，便于确认本次实验究竟累加了多少项损失。
                     print("深监督组合：",ss)
                 # 当前 batch 的总损失从 0 开始；首次加 Tensor 后自动变为带梯度的标量 Tensor。
-                loss = 0.0
-                # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
-                w_ce, w_dice = args.ce_weight, args.dice_weight
-                # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
-                for s in ss:
-                    # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
-                    iout = 0.0
-                    # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
-                    if (s == []):
-                        # continue 只跳过当前 s，不跳过整个 batch。
-                        continue
-                    # 把该组合中指定的预测头逐元素求和；这里相加的是 logits，不是 softmax 概率。
-                    for idx in range(len(s)):
-                        # s[idx]是P的索引；各输出已上采样到相同 [B,9,H,W]，因此可以直接相加。
-                        iout += P[s[idx]]
+                if third is not None:
+                    loss = third.supervised(P, label_batch, args.supervision,
+                        lambda z: args.ce_weight * ce_loss(z.float(),label_batch.long())
+                        + args.dice_weight * dice_loss(z.float(),label_batch,softmax=True))
+                else:
+                    loss = 0.0
+                    # 每个监督组内部采用 30% 交叉熵 + 70% Dice，与论文第 4.1 节一致。
+                    w_ce, w_dice = args.ce_weight, args.dice_weight
+                    # 遍历监督组合；mutation 为 16 次循环，其中空集不产生损失。s 是当前组合的索引列表。例如 mutation 中可能是 [0]、[1,3] 或 [0,1,2,3]。
+                    for s in ss:
+                        # 当前组合的聚合 logits 初始化为 0；加上第一个输出后成为 [B,9,H,W] Tensor。
+                        iout = 0.0
+                        # 空集合没有可监督输出，直接进入下一组合。空集没有任何输出可相加。如果不跳过，iout 会保持普通数字 0.0，既没有预测形状，也没有梯度关系，不能送入损失函数。这里的 continue 只跳过当前组合，不会跳过整个 batch。
+                        if (s == []):
+                            # continue 只跳过当前 s，不跳过整个 batch。
+                            continue
+                        # 把该组合中指定的预测头逐元素求和；这里相加的是 logits，不是 softmax 概率。
+                        for idx in range(len(s)):
+                            # s[idx]是P的索引；各输出已上采样到相同 [B,9,H,W]，因此可以直接相加。
+                            iout += P[s[idx]]
 
-                    # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
-                    # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
-                    loss_ce = ce_loss(iout, label_batch[:].long())
-                    # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
-                    loss_dice = dice_loss(iout, label_batch, softmax=True)
-                    # 把该组合的加权损失累加到总损失；没有再除以组合数。
-                    # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
-                    loss += (w_ce * loss_ce + w_dice * loss_dice)
+                        # 多类交叉熵惩罚每个像素的类别预测；label_batch[:] 只是取完整标签，long保证整数类型。CE 在每个像素比较 9 个类别 logits 与真实类别，内部完成 log-softmax 和负对数似然。
+                        # label_batch[:] 表示取全部标签；关键操作是后面的 .long()，保证 CE 接收整数类别索引。
+                        loss_ce = ce_loss(iout, label_batch[:].long())
+                        # DiceLoss 内部 softmax=True，把 logits 转为 9 类概率并与 one-hot 标签计算重叠。训练阶段使用连续概率计算 Dice，而不是 argmax 后的离散图，这样梯度才能回到网络。
+                        loss_dice = dice_loss(iout, label_batch, softmax=True)
+                        # 把该组合的加权损失累加到总损失；没有再除以组合数。
+                        # 因此 mutation(15组)的 loss 数值尺度天然大于 deep_supervision(4组)，两者不可直接横比。
+                        loss += (w_ce * loss_ce + w_dice * loss_dice)
 
-                # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                    # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
                 loss = add_auxiliary_loss(loss, research_aux, label_batch)
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；
