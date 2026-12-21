@@ -285,6 +285,8 @@ def main():
     args = parse_args()
     from lib.research_261129 import capture_training_flags
     capture_training_flags(args)
+    from lib.third_config import capture_third_flags
+    capture_third_flags(args)
     # 防御性检查：ACDC 标签约定必须始终是背景+3个结构共 4 类。
     if ACDC_NUM_CLASSES != 4:
         # 常量被意外改动时立即停止，避免用错误输出通道静默训练。
@@ -432,6 +434,11 @@ def main():
     valid_csv = os.path.join(snapshot_path, "validation_metrics.csv")
 
     # epoch 使用零基索引 0..max_epochs-1；日志和文件名通常再加 1 显示人类轮次。
+    third = None
+    if args.mechanism_enabled:
+        from lib.third_mechanism import Mechanism
+        third = Mechanism(args.mechanism_strength)
+
     for epoch in range(args.max_epochs):
         # 每轮开头切回 train 模式；这也修复上一轮 validate 留下的 eval 状态。
         with run_phase("train", "ACDC", epoch=epoch + 1, model=model):
@@ -474,6 +481,8 @@ def main():
                         # 损失调用结束，loss 为带梯度的标量 Tensor。
                     )
                 # AMP 时先按缩放因子放大 loss 再反向，降低 float16 梯度下溢风险；普通模式不缩放。
+                if third is not None:
+                    loss = third.augment(loss, outputs, labels, args.supervision)
                 loss = add_auxiliary_loss(loss, research_aux, labels)
                 scaler.scale(loss).backward()
                 # 若本步梯度有效，scaler.step 内部反缩放并调用 optimizer.step；溢出时可跳过更新。
