@@ -10,6 +10,13 @@ export MODEL_TRACE="${MODEL_TRACE:-0}"
 # 直接修改下面两行默认值（:-1 改为 :-0）；命令行同名环境变量优先。
 export DYSAMPLE_ENABLED="${DYSAMPLE_ENABLED:-1}"  # 动态上采样：0关闭，1开启
 export POINTREND_ENABLED="${POINTREND_ENABLED:-1}"  # 困难点细化：0关闭，1开启
+# CEDS: 类别条件误差方向监督
+export MECHANISM_ENABLED="${MECHANISM_ENABLED-0}"
+case "$MECHANISM_ENABLED" in
+  0) ;;
+  1) export MECHANISM_STRENGTH="${MECHANISM_STRENGTH-0.05}" ;;
+  *) echo 'MECHANISM_ENABLED must be 0 or 1' >&2; exit 2 ;;
+esac
 
 
 

@@ -335,6 +335,11 @@ def trainer_synapse(args, model, snapshot_path):
     iterator = tqdm(range(max_epoch), ncols=70)
 
     # 外层循环遍历 epoch_num=0..max_epoch-1。
+    third = None
+    if args.mechanism_enabled:
+        from lib.third_mechanism import Mechanism
+        third = Mechanism(args.mechanism_strength)
+
     for epoch_num in iterator:
         # 每个 epoch 开始前确保模型处于训练模式  2026-08-31 16:45新增
         with run_phase("train", args.dataset, epoch=epoch_num + 1, model=model):
@@ -411,6 +416,8 @@ def trainer_synapse(args, model, snapshot_path):
                     loss += (w_ce * loss_ce + w_dice * loss_dice)
 
                 # 清除上一个 batch 残留梯度；默认把梯度张量写成 0。
+                if third is not None:
+                    loss = third.augment(loss, P, label_batch, args.supervision)
                 loss = add_auxiliary_loss(loss, research_aux, label_batch)
                 optimizer.zero_grad()
                 # 从总损失沿 15/4/1 条监督路径反向传播，梯度最终汇合到共享编码器和解码器参数。同一个输出若出现在多个组合中，会收到多个路径的梯度贡献；

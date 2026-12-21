@@ -31,6 +31,8 @@ set -euo pipefail
 # 需要整条队列统一覆盖时，取消注释并设置0或1；也可在启动命令前传环境变量。
 # export DYSAMPLE_ENABLED=1  # 动态上采样：0关闭，1开启
 # export POINTREND_ENABLED=1  # 困难点细化：0关闭，1开启
+# export MECHANISM_ENABLED=0  # CEDS
+# export MECHANISM_STRENGTH=0.05
 # ====================================================================
 
 
