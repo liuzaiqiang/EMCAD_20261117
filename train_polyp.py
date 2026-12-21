@@ -571,6 +571,8 @@ def main():
     args = parse_args()
     from lib.research_261129 import capture_training_flags
     capture_training_flags(args)
+    from lib.third_config import capture_third_flags
+    capture_third_flags(args)
 
     # 验证间隔必须是正整数。
     if args.validate_every < 1:
@@ -912,6 +914,11 @@ def main():
     )
     started = time.time()
 
+    third = None
+    if args.mechanism_enabled:
+        from lib.third_mechanism import Mechanism
+        third = Mechanism(args.mechanism_strength)
+
     for epoch in range(
             1,
             args.max_epochs + 1,
@@ -969,6 +976,8 @@ def main():
                             args.supervision,
                         )
 
+                    if third is not None:
+                        loss = third.augment(loss, outputs, args.supervision, model, lambda: supervised_structure_loss([outputs[-1].float()], scaled_masks, "last_layer"), scaler.get_scale())
                     loss = add_auxiliary_loss(loss, research_aux, scaled_masks)
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)

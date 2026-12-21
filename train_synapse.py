@@ -115,6 +115,8 @@ parser.add_argument('--z_spacing', type=float, default=1)
 args = parser.parse_args()
 from lib.research_261129 import capture_training_flags
 capture_training_flags(args)
+from lib.third_config import capture_third_flags
+capture_third_flags(args)
 
 # 只有直接运行 python train_synapse.py 时才进入；被其他模块 import 时不会自动训练。
 if __name__ == "__main__":
