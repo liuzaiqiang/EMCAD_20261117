@@ -961,6 +961,9 @@ def main():
                             enabled=scaler.is_enabled()
                     ):
                         from lib.research_261129 import train_forward, add_auxiliary_loss
+                        from lib import mechanism_20261222_181417 as mechanism
+                        if args.mechanism["enabled"]:
+                            scaled_images, scaled_masks = mechanism.shift_batch(scaled_images, scaled_masks, args.mechanism["strength"])
                         outputs, research_aux = train_forward(model, scaled_images)
 
                         loss = supervised_structure_loss(
