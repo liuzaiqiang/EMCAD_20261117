@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 fail() { echo "$*" >&2; exit 2; }
+# Accept a complete invocation through command-scoped environment variables.
+if (( $# == 0 )); then
+  [[ -n ${DATASET_NAME:-} ]] || fail 'Set DATASET_NAME'
+  case "${ACTION:-}" in
+    train)
+      [[ ${SEEDS:-} != *$'\n'* ]] || fail 'Use a single line for SEEDS'
+      read -r -a seeds <<< "${SEEDS:-}"
+      (( ${#seeds[@]} > 0 )) || fail 'Set SEEDS to space-separated integers'
+      set -- train "$DATASET_NAME" "${seeds[@]}"
+      ;;
+    test)
+      [[ -n ${CKPT:-} ]] || fail 'Set CKPT to one .pth file'
+      set -- test "$DATASET_NAME" "$CKPT"
+      ;;
+    *) fail 'Set ACTION=train or ACTION=test' ;;
+  esac
+  unset ACTION DATASET_NAME SEEDS
+fi
 (( $# >= 3 )) || fail 'Usage: train DATASET SEED... | test DATASET FILE.pth'
 action=$1
 dataset=${2,,}
