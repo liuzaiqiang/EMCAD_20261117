@@ -8,6 +8,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from lib.research_261129_config import PAIR
+from lib import mechanism_20261222_181417 as mechanism
 
 def resize(x,size,mode="bilinear"):
     if tuple(x.shape[-2:])==tuple(size):
@@ -77,6 +78,11 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    amount = mechanism.strength()
+    if amount and args.supervision == "last_layer":
+        raise ValueError("APDS requires multi-head supervision")
+    args.mechanism = {"name": mechanism.NAME, "enabled": bool(amount), "strength": amount}
+    print("MECHANISM " + json.dumps(args.mechanism, sort_keys=True))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
