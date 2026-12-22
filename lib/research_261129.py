@@ -8,6 +8,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from lib.research_261129_config import PAIR
+from lib import mechanism_20261222_181417 as mechanism
 
 def resize(x,size,mode="bilinear"):
     if tuple(x.shape[-2:])==tuple(size):
@@ -77,6 +78,11 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    amount = mechanism.strength()
+    if amount and not args.research_flags["PointRend"]:
+        raise ValueError("RCRS requires POINTREND_ENABLED=1")
+    args.mechanism = {"name": mechanism.NAME, "enabled": bool(amount), "strength": amount}
+    print("MECHANISM " + json.dumps(args.mechanism, sort_keys=True))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
@@ -204,7 +210,10 @@ class PointRend(nn.Module):
                 score=(u*(1+0.25*(weight-1))+0.5*dis).flatten(1)
                 count=min(784,h*w)
                 hard=count if not self.training else max(1,int(count*0.75))
-                idx=score.topk(hard,1).indices
+                amount = mechanism.strength() if self.training else 0.0
+                if amount and result:
+                    score = mechanism.revisit_scores(score, result["point_indices"], p, q, amount)
+                idx = score.topk(hard, dim=1).indices
                 if hard<count:
                     random=torch.rand_like(score).scatter(1,idx,-1)
                     idx=torch.cat((idx,random.topk(count-hard,1).indices),1)
