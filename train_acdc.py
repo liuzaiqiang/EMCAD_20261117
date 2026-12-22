@@ -456,7 +456,10 @@ def main():
                 with autocast(enabled=scaler.is_enabled()):
                     # EMCAD 训练前向并统一转成 list；典型 4 个输出均为 [B,4,224,224] logits。
                     from lib.research_261129 import train_forward, add_auxiliary_loss
+                    from lib import mechanism_20261222_181417 as mechanism
                     outputs, research_aux = train_forward(model, images)
+                    if args.mechanism["enabled"]:
+                        outputs = mechanism.route(outputs, labels, args.mechanism["strength"])
                     # 按监督策略组合输出，每组计算 0.3*CE+0.7*Dice，再把所有组相加。
                     loss = supervised_loss(
                         # 四级 logits 列表。
