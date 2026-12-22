@@ -2,7 +2,7 @@ data/
 data/**
 
 *.npz
-*.h5
+
 *.nii
 *.nii.gz
 *.dcm
@@ -35,7 +35,7 @@ __pycache__/
 
 lib/__pycache__
 
-*.pyc
+
 
 
 .vscode
@@ -71,7 +71,6 @@ results/
 *.ckpt
 *.hdf5
 *.keras
-*.ckpt
 *.pb
 *.onnx
 *.tflite
@@ -84,6 +83,73 @@ events.out.tfevents.*
 .monai/
 
 mytest/
-docs/
-!docs/
-docs/*
+
+
+
+# JetBrains / PyCharm / IntelliJ IDEA
+*.iml
+*.ipr
+*.iws
+.idea_modules/
+out/
+.run/
+
+# Eclipse / PyDev
+.project
+.pydevproject
+.classpath
+.settings/
+
+# Python caches
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.ipynb_checkpoints/
+
+# Python packaging
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Python testing and coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+
+# Local environment configuration
+.env.local
+.env.*.local
+.conda/
+
+# Operating system temporary files
+Desktop.ini
+$RECYCLE.BIN/
+.Spotlight-V100/
+.Trashes/
+
+# Temporary and backup files
+*.tmp
+*.bak
+*.orig
+*.rej
+*.pid
+*.pid.lock
+nohup.out
+
+# Deep learning checkpoints and training artifacts
+checkpoints/
+pretrained/
+*.pt
+*.pkl
+*.pickle
+*.npy
+*.joblib
+
+# Jupyter runtime
+.jupyter/
