@@ -8,6 +8,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from lib.research_261129_config import PAIR
+from lib import mechanism_20261222_181417 as mechanism
 
 def resize(x,size,mode="bilinear"):
     if tuple(x.shape[-2:])==tuple(size):
@@ -77,6 +78,11 @@ def validate_flags(flags):
 
 def capture_training_flags(args):
     args.research_flags=flags_from_env()
+    amount = mechanism.strength()
+    if amount and not args.research_flags["DySample"]:
+        raise ValueError("OAGC requires DYSAMPLE_ENABLED=1")
+    args.mechanism = {"name": mechanism.NAME, "enabled": bool(amount), "strength": amount}
+    print("MECHANISM " + json.dumps(args.mechanism, sort_keys=True))
     print("RESEARCH_FLAGS "+json.dumps(args.research_flags,sort_keys=True))
 
 def checkpoint_flags(config):
@@ -166,7 +172,12 @@ class DySample(nn.Module):
         gate=self.scope(torch.cat((z,high.abs()),1)).sigmoid()
         strength=(high.abs().mean(1,keepdim=True)/(z.abs().mean(1,keepdim=True)+1e-3)).clamp(0,1)
         mix=0.5*gate+0.5*strength
-        off=0.5*((1-mix)*self.semantic_offset(z)+mix*self.detail_offset(high)).tanh()
+        response = self.semantic_offset(z)
+        detail = self.detail_offset(high)
+        amount = mechanism.strength() if self.training else 0.0
+        if amount:
+            detail = mechanism.route_offsets(response, detail, mix, strength, amount)
+        off = 0.5 * ((1 - mix) * response + mix * detail).tanh()
         off=F.pixel_shuffle(off,2).reshape(b,2,self.groups,2*h,2*w).permute(0,2,3,4,1).float()
         grid=base_grid(2*h,2*w,x.device)[:,None]+off*off.new_tensor([2/w,2/h])
         out=F.grid_sample(x.reshape(b*self.groups,c//self.groups,h,w).float(),grid.reshape(b*self.groups,2*h,2*w,2),align_corners=False,padding_mode="border")
