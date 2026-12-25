@@ -88,7 +88,7 @@ export USE_MULTI_SCALE_TRAINING="${USE_MULTI_SCALE_TRAINING:-0}"
 # DSB18 默认将每张图像对应的实例掩膜并成语义前景；EM 默认是一张图像配一张语义掩膜。
 # 用 MERGE_INSTANCE_MASKS=0/1 显式覆盖时，两个数据集均尊重调用者选择。
 if [[ "${DATASET_NAME}" == "DSB18" ]]; then
-  export MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-1}"
+  export MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-0}"
 else
   export MERGE_INSTANCE_MASKS="${MERGE_INSTANCE_MASKS:-0}"
 fi
