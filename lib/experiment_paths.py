@@ -48,6 +48,13 @@ def make_experiment_dir(args, family, output_root=None):
     if root.name.lower() == str(family).lower():
         root = root.parent
 
+    mode = getattr(args, "ablation_mode", None)
+    if mode is None and getattr(args, "replacement_config", None):
+        from lib.replacement_options import experiment_mode
+        mode = experiment_mode(args.replacement_config)
+    if mode:
+        root = root / mode
+
     dataset = _value(args, "dataset_name", _value(args, "dataset", family))
     values = [
         ("dataset", dataset),
@@ -97,6 +104,7 @@ if __name__ == "__main__":
         ("activation_mscb", str), ("seed", int),
     ):
         parser.add_argument(name, type=value_type)
+    parser.add_argument("--ablation-mode", choices=["baseline", "module_a", "module_b", "module_ab"])
     parser.add_argument("kernel_sizes", type=int, nargs="+")
     args = parser.parse_args()
     print(Path(make_experiment_dir(args, args.family)).as_posix())

@@ -1,4 +1,5 @@
 from lib.run_logging import run_phase
+from lib.replacement_options import add_replacement_options, configure_replacement
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 # argparse 定义 Polyp/BUSI/ISIC 共用训练命令行接口。
@@ -429,7 +430,8 @@ def parse_args():
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     add_optimizer_options(parser)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_replacement_options(parser)
+    args = configure_replacement(parser.parse_args())
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:

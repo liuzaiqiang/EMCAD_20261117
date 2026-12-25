@@ -1,0 +1,1 @@
+branch,dataset,split,seed,protocol_id,mode,use_module1,use_module2,module1_strength,module1_scale_floor,module2_temperature,module2_window,module2_epsilon,checkpoint,selection_rule,dice,hd95,hd95_unit,hd95_defined_n,hd95_undefined_n,iou,recall,params_author_m,flops_author_g,latency_ms,peak_memory_mb,notes

@@ -11,6 +11,7 @@
 # argparse 解析测试路径、网络结构和保存选项。
 import argparse
 from lib.run_logging import run_phase
+from lib.replacement_options import add_replacement_options, configure_replacement
 from utils.checkpoint_stats import without_profiling_stats
 from lib.test_output_paths import prepare_test_output
 # json 用来读取训练 checkpoint 同目录中的 config.json，自动复用训练时的结构和推理尺寸。
@@ -136,6 +137,7 @@ parser.add_argument('--seed', type=int, default=2222, help='random seed')
 # 解析命令行并生成全局 args。
 parser.add_argument('--num_workers', type=int, default=0)
 parser.add_argument('--z_spacing', type=float, default=1.0)
+add_replacement_options(parser)
 args = parser.parse_args()
 if not args.train_config:
     args.train_config = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), 'config.json')
@@ -149,6 +151,7 @@ if args.train_config:
         training_config = json.load(config_stream)
     if training_config.get('dataset', 'Synapse') != 'Synapse':
         raise ValueError('The selected training config is not for Synapse: {}'.format(args.train_config))
+    configure_replacement(args, training_config.get('replacement_config', {}))
     config_keys_to_restore = (
         'num_classes', 'encoder', 'expansion_factor', 'kernel_sizes', 'lgag_ks',
         'activation_mscb', 'no_dw_parallel', 'concatenation', 'no_pretrain',
@@ -329,7 +332,8 @@ if __name__ == "__main__":
     model = EMCADNet(num_classes=args.num_classes, kernel_sizes=args.kernel_sizes,
                      expansion_factor=args.expansion_factor, dw_parallel=not args.no_dw_parallel,
                      add=not args.concatenation, lgag_ks=args.lgag_ks, activation=args.activation_mscb,
-                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir)
+                     encoder=args.encoder, pretrain=False, pretrained_dir=args.pretrained_dir,
+                     replacement_config=getattr(args, 'replacement_config', None))
     # 把模型移到默认 GPU；本测试入口没有 CPU 回退。
     model.cuda()
 

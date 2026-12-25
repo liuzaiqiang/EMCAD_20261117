@@ -82,7 +82,9 @@ test -f "${LIST_DIR}/test_vol.txt" || { echo "[ERROR] test_vol.txt not found: ${
 
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-RUN_ID="test_${DATASET}_${TS}_gpu_${CUDA_VISIBLE_DEVICES}_RAND_${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement test "test_synapse.py" "${TRAIN_CONFIG}"
+RUN_ID="test_${DATASET}_${TS}_gpu_${CUDA_VISIBLE_DEVICES}_RAND_${RAND}_${ABLATION_MODE}"
 RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
 mkdir -p "${CKPT_DIR}/test_results"
@@ -95,7 +97,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 EXIT_CODE_FILE="${RUN_DIR}/${RUN_ID}.exit_code"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 SAVE_VOLUMES="${SAVE_VOLUMES:-1}"
 case "${SAVE_VOLUMES}" in
   0|1) [[ "${SAVE_VOLUMES}" != "0" ]] || EXTRA_ARGS+=(--no-save-volumes) ;;
@@ -112,6 +114,7 @@ Z_SPACING="${Z_SPACING:-1}"
 EXTRA_ARGS+=(--z_spacing "${Z_SPACING}")
 
 PARAM_NAMES=(
+  ABLATION_MODE
   NUM_WORKERS Z_SPACING
   SAVE_VOLUMES DETERMINISTIC SEED
 
@@ -163,3 +166,5 @@ echo "[INFO] SUPERVISOR_PID=${SUPERVISOR_PID}"
 echo "[INFO] PID_FILE=${PID_FILE}"
 echo "[INFO] EXIT_CODE_FILE=${EXIT_CODE_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
+
+wait_for_research_run "${SUPERVISOR_PID}" "${BASH_SOURCE[-1]}"

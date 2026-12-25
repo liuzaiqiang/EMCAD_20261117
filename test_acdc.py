@@ -30,6 +30,7 @@ import numpy as np
 import torch
 import time
 from lib.run_logging import run_phase
+from lib.replacement_options import add_replacement_options, configure_replacement
 from lib.test_output_paths import prepare_test_output
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 from lib.project_paths import DEFAULT_DATA_DIR
@@ -121,6 +122,7 @@ def parse_args():
     # 出现后把离散预测类别图保存为压缩 NPZ。
     parser.add_argument("--save_npz", action="store_true")
     # 实际解析命令行。
+    add_replacement_options(parser)
     return parser.parse_args()
 
 
@@ -133,6 +135,7 @@ def restore_checkpoint_config(args):
         )
     with config_path.open("r", encoding="utf-8") as stream:
         config = json.load(stream)
+    configure_replacement(args, config.get('replacement_config', {}))
 
     options = {
         "encoder": "--encoder",

@@ -109,7 +109,9 @@ test -f "${CONFIG_FILE}" || {
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
-RUN_ID="test_${DATASET}_${DATASET_NAME}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement test "test_polyp.py" "${CONFIG_FILE}"
+RUN_ID="test_${DATASET}_${DATASET_NAME}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}_${ABLATION_MODE}"
 RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
 mkdir -p "${CKPT_DIR}/test_results"
@@ -121,7 +123,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # 把实际解析后的路径写入日志；网络设置由检查点配置文件管理。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
@@ -136,6 +138,7 @@ SEED="${SEED:-2222}"
 EXTRA_ARGS+=(--seed "${SEED}")
 
 PARAM_NAMES=(
+  ABLATION_MODE
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED
 
   MODEL_TRACE
@@ -184,3 +187,5 @@ echo "[INFO] PID_FILE=${PID_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}"
+
+wait_for_research_run "${PID}" "${BASH_SOURCE[-1]}"

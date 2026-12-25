@@ -142,10 +142,12 @@ TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 # RUN_ID关联日志、PID、Python输出目录和/proc中的进程环境标识。
-RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement train "train_busi.py"
+RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}_${ABLATION_MODE}"
 
 # 把实际启动配置记录到日志；BUSI多尺度禁用状态也显式写入。
-RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
+RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths --ablation-mode "${ABLATION_MODE}" \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
@@ -157,7 +159,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 MULTI_SCALE="${USE_MULTI_SCALE_TRAINING:-0}"
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 # Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
 RESUME_ENABLED="${RESUME_ENABLED:-1}"
 [[ "${RESUME_ENABLED}" =~ ^[01]$ ]] || { echo "[ERROR] RESUME_ENABLED must be 0 or 1" >&2; exit 2; }
@@ -254,6 +256,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
+  ABLATION_MODE
   RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
@@ -328,3 +331,5 @@ echo "[INFO] PID=${PID}"
 echo "[INFO] PID_FILE=${PID_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
+
+wait_for_research_run "${PID}" "${BASH_SOURCE[-1]}"

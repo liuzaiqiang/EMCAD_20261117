@@ -12,6 +12,7 @@ from lib.pvtv2 import pvt_v2_b0, pvt_v2_b1, pvt_v2_b2, pvt_v2_b3, pvt_v2_b4, pvt
 from lib.resnet import resnet18, resnet34, resnet50, resnet101, resnet152
 # EMCAD 是论文提出的解码器，接收四级编码特征并逐级恢复空间分辨率。
 from lib.decoders import EMCAD
+from lib.replacement_options import decoder_factories
 
 
 # ===========================================================
@@ -62,7 +63,7 @@ class EMCADNet(nn.Module):
     # --------------------------------------------------------------------------
     # num_classes 决定每个输出头的通道；其余参数控制 EMCAD 消融配置和编码器选择。
     def __init__(self, num_classes=1, kernel_sizes=[1, 3, 5], expansion_factor=2, dw_parallel=True, add=True, lgag_ks=3,
-                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR):
+                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR, replacement_config=None):
         # 初始化 nn.Module，使后续赋值的子模块和参数被 PyTorch 正确注册。
         super(EMCADNet, self).__init__()
         # conv block to convert single channel to 3 channels
@@ -198,8 +199,13 @@ class EMCADNet(nn.Module):
         # 论文默认配置是 kernel_sizes=[1,3,5]、expansion_factor=2、并行深度卷积、加法聚合和 ReLU6。
         # 需要区分论文描述与当前调用默认值：本构造函数的 activation 默认实参是 'relu'，实际建层始终以传入字符串为准。
         # 这里只“创建”解码器各层，尚未流过任何图像；真正的张量计算发生在 forward 的 self.decoder(...) 调用中。
+        factories = decoder_factories(replacement_config or {})
         self.decoder = EMCAD(channels=channels, kernel_sizes=kernel_sizes, expansion_factor=expansion_factor,
-                             dw_parallel=dw_parallel, add=add, lgag_ks=lgag_ks, activation=activation)
+                             dw_parallel=dw_parallel, add=add, lgag_ks=lgag_ks, activation=activation,
+                             **factories)
+
+        if factories:
+            print('EMCAD replacement config:', replacement_config)
 
         # 打印仅 EMCAD 解码器的参数量，便于核对轻量化设计。解码器参数统计不包含编码器和下面的四个 segmentation head。
         print('Model %s created, param count: %d' % ('EMCAD decoder: ',

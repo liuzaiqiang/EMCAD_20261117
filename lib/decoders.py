@@ -873,7 +873,7 @@ class SAB(nn.Module):
 class EMCAD(nn.Module):
     # channels 按深到浅排列；PVTv2-B2 默认为 [512,320,128,64]。
     def __init__(self, channels=[512, 320, 128, 64], kernel_sizes=[1, 3, 5], expansion_factor=6, dw_parallel=True,
-                 add=True, lgag_ks=3, activation='relu6'):
+                 add=True, lgag_ks=3, activation='relu6', *, upsample_factory=EUCB, skip_factory=LGAG):
         # 此处默认 expansion_factor=6 只在直接调用 EMCAD() 且不传参数时生效；项目标准入口
         # EMCADNet(... expansion_factor=2) 会显式把 2 传到这里，所以训练脚本的实际默认值是 2。
         # channels、kernel_sizes 都只读取不修改；尽管写成可变 list 默认参数，当前实现不会原地污染它们。
@@ -891,10 +891,10 @@ class EMCAD(nn.Module):
 
         # 第三级上采样：channels[0] -> channels[1]，空间尺寸乘 2。
         # 名称 eucb3 表示它的输出属于 d3，不是“第 3 个被执行的 EUCB”。
-        self.eucb3 = EUCB(in_channels=channels[0], out_channels=channels[1], kernel_size=eucb_ks,
+        self.eucb3 = upsample_factory(in_channels=channels[0], out_channels=channels[1], kernel_size=eucb_ks,
                           stride=eucb_ks // 2)
         # 用上采样 d3 门控同尺度 x3；内部通道为 channels[1]/2，默认采用大核分组卷积。
-        self.lgag3 = LGAG(F_g=channels[1], F_l=channels[1], F_int=channels[1] // 2, kernel_size=lgag_ks,
+        self.lgag3 = skip_factory(F_g=channels[1], F_l=channels[1], F_int=channels[1] // 2, kernel_size=lgag_ks,
                           groups=channels[1] // 2)
         # groups=F_int 使默认 k=3/5 等大核卷积高度分组化；若 lgag_ks=1，LGAG 内部会把 groups 改为 1。
         # 融合 skip 后执行第三级 MSCAM 中的 MSCB，通道保持 channels[1]。
@@ -904,10 +904,10 @@ class EMCAD(nn.Module):
 
         # 第二级上采样：channels[1] -> channels[2]，空间尺寸再乘 2。
         # eucb2 输出通道与 x2/skip[1] 完全一致，才能让 LGAG 两路投影和后续逐元素加法成立。
-        self.eucb2 = EUCB(in_channels=channels[1], out_channels=channels[2], kernel_size=eucb_ks,
+        self.eucb2 = upsample_factory(in_channels=channels[1], out_channels=channels[2], kernel_size=eucb_ks,
                           stride=eucb_ks // 2)
         # 门控编码器第二级 skip x2。
-        self.lgag2 = LGAG(F_g=channels[2], F_l=channels[2], F_int=channels[2] // 2, kernel_size=lgag_ks,
+        self.lgag2 = skip_factory(F_g=channels[2], F_l=channels[2], F_int=channels[2] // 2, kernel_size=lgag_ks,
                           groups=channels[2] // 2)
         # 第二级 MSCB 细化，通道保持 channels[2]。
         self.mscb2 = MSCBLayer(channels[2], channels[2], n=1, stride=1, kernel_sizes=kernel_sizes,
@@ -916,10 +916,10 @@ class EMCAD(nn.Module):
 
         # 第一级上采样：channels[2] -> channels[3]，到达编码器最高分辨率特征层。
         # “第一级”仍只到 encoder stage1 的 1/4 尺度；解码器内部没有继续到 1/2 或原图尺度。
-        self.eucb1 = EUCB(in_channels=channels[2], out_channels=channels[3], kernel_size=eucb_ks,
+        self.eucb1 = upsample_factory(in_channels=channels[2], out_channels=channels[3], kernel_size=eucb_ks,
                           stride=eucb_ks // 2)
         # 门控最浅层 skip x1；int(...) 与 //2 在正整数通道下结果相同。
-        self.lgag1 = LGAG(F_g=channels[3], F_l=channels[3], F_int=int(channels[3] / 2), kernel_size=lgag_ks,
+        self.lgag1 = skip_factory(F_g=channels[3], F_l=channels[3], F_int=int(channels[3] / 2), kernel_size=lgag_ks,
                           groups=int(channels[3] / 2))
         # 第一级 MSCB 输出解码器最高分辨率特征 d1。
         self.mscb1 = MSCBLayer(channels[3], channels[3], n=1, stride=1, kernel_sizes=kernel_sizes,

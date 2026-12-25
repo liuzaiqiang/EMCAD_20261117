@@ -145,7 +145,9 @@ done
 
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 TS="$(date +%F_%H%M%S)"
-RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement train "train_synapse.py"
+RUN_ID="train_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}_${ABLATION_MODE}"
 
 
 
@@ -160,7 +162,7 @@ esac
 }
 
 
-RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
+RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths --ablation-mode "${ABLATION_MODE}" \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
@@ -171,7 +173,7 @@ LOG_FILE="${LOG_DIR}/train_${DATASET}_encoder_${ENCODER}_imgSize_${IMG_SIZE}_sup
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 # Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
 RESUME_ENABLED="${RESUME_ENABLED:-1}"
 [[ "${RESUME_ENABLED}" =~ ^[01]$ ]] || { echo "[ERROR] RESUME_ENABLED must be 0 or 1" >&2; exit 2; }
@@ -235,6 +237,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
+  ABLATION_MODE
   RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
@@ -304,3 +307,5 @@ echo "[INFO] PID=${PID}"
 echo "${PID}" > "${PID_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
+
+wait_for_research_run "${PID}" "${BASH_SOURCE[-1]}"

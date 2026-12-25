@@ -193,10 +193,12 @@ fi
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
-RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement train "train_polyp.py"
+RUN_ID="train_${DATASET}_${DATASET_NAME}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_SEED${SEED}_RAND${RAND}_${ABLATION_MODE}"
 
 # 参数快照追加到日志；终端只保留便于复制的RUN_ID和后续PID/路径信息。
-RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
+RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths --ablation-mode "${ABLATION_MODE}" \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET_NAME}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
   "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
@@ -207,7 +209,7 @@ LOG_FILE="${LOG_DIR}/train_${DATASET}_${DATASET_NAME}__imgSize${IMG_SIZE}_batchS
 PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 # Complete epoch-boundary checkpoints (distinct from CHECKPOINT warm start).
 RESUME_ENABLED="${RESUME_ENABLED:-1}"
 [[ "${RESUME_ENABLED}" =~ ^[01]$ ]] || { echo "[ERROR] RESUME_ENABLED must be 0 or 1" >&2; exit 2; }
@@ -298,6 +300,7 @@ ADAM_AMSGRAD="${ADAM_AMSGRAD:-0}"
 EXTRA_ARGS+=(--optimizer "${OPTIMIZER}" --momentum "${MOMENTUM}" --nesterov "${NESTEROV}" --adam_amsgrad "${ADAM_AMSGRAD}")
 
 PARAM_NAMES=(
+  ABLATION_MODE
   RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD
   PIN_MEMORY COSINE_T_MAX
@@ -371,3 +374,5 @@ echo "${PID}" > "${PID_FILE}"
 echo "[INFO] PID_FILE=${PID_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
+
+wait_for_research_run "${PID}" "${BASH_SOURCE[-1]}"

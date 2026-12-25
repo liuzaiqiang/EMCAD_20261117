@@ -1,4 +1,5 @@
 from lib.run_logging import run_phase
+from lib.replacement_options import add_replacement_options, configure_replacement
 from lib.project_paths import DEFAULT_DATA_DIR
 from lib.pretrained_paths import DEFAULT_PVT_DIR
 # ============================== 初学者阅读总览 ==============================
@@ -174,7 +175,8 @@ def parse_args():
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_replacement_options(parser)
+    args = configure_replacement(parser.parse_args())
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
     if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:

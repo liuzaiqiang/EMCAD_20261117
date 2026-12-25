@@ -125,7 +125,9 @@ TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 # RUN_ID 把任务类型、数据集、划分、时间、GPU、种子和随机后缀串联起来，并关联日志与PID文件。
-RUN_ID="test_${DATASET}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}"
+source "${PROJECT_DIR}/sh/replacement_options.sh"
+prepare_replacement test "test_busi.py" "${CONFIG_FILE}"
+RUN_ID="test_${DATASET}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}_${ABLATION_MODE}"
 RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
 mkdir -p "${CKPT_DIR}/test_results"
@@ -138,7 +140,7 @@ PID_FILE="${RUN_DIR}/${RUN_ID}.pid"
 # tee -a 将本次评估的关键路径和参数追加到日志；重定向到 /dev/null 避免每项在终端重复显示。
 # MODEL_CONFIG 这一记录强调网络结构来自检查点旁的 config.json；RUN_ID 单独打印供停止脚本使用。
 # Optional command-line overrides; unchanged defaults retain the existing behavior.
-EXTRA_ARGS=()
+EXTRA_ARGS=("${REPLACEMENT_ARGS[@]}")
 SAVE_PROBABILITIES="${SAVE_PROBABILITIES:-1}"
 case "${SAVE_PROBABILITIES}" in
   0|1) [[ "${SAVE_PROBABILITIES}" != "1" ]] || EXTRA_ARGS+=(--save_probabilities) ;;
@@ -155,6 +157,7 @@ THRESHOLD="${THRESHOLD:-}"
 if [[ -n "${THRESHOLD}" ]]; then EXTRA_ARGS+=(--threshold "${THRESHOLD}"); fi
 
 PARAM_NAMES=(
+  ABLATION_MODE
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED THRESHOLD
 
   MODEL_TRACE
@@ -207,3 +210,5 @@ echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] OUTPUT_CSV=${OUTPUT_CSV}"
 echo "[INFO] PREDICTIONS=${TEST_SAVE_DIR}/predictions"
 echo "[INFO] PROBABILITIES=${TEST_SAVE_DIR}/probabilities"
+
+wait_for_research_run "${PID}" "${BASH_SOURCE[-1]}"
