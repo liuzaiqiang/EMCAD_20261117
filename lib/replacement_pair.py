@@ -1,2 +1,2 @@
-MODULE1 = "centerphase"
+MODULE1 = "limitedslope"
 MODULE2 = "signagree"
