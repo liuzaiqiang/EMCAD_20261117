@@ -1,2 +1,2 @@
-MODULE1 = "centerphase"
-MODULE2 = "signagree"
+MODULE1 = "conservblend"
+MODULE2 = "stdreject"
