@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import re
 
+from lib.research_options import ablation_name, add_research_options
+
 
 def _safe_component(value):
     """把参数值转换成可以跨 Windows/Linux 使用的目录名片段。"""
@@ -48,6 +50,8 @@ def make_experiment_dir(args, family, output_root=None):
     if root.name.lower() == str(family).lower():
         root = root.parent
 
+    mode = ablation_name(_value(args, "use_module1", 0), _value(args, "use_module2", 0))
+    root = root / mode
     dataset = _value(args, "dataset_name", _value(args, "dataset", family))
     values = [
         ("dataset", dataset),
@@ -98,5 +102,6 @@ if __name__ == "__main__":
     ):
         parser.add_argument(name, type=value_type)
     parser.add_argument("kernel_sizes", type=int, nargs="+")
+    add_research_options(parser, switches_only=True)
     args = parser.parse_args()
     print(Path(make_experiment_dir(args, args.family)).as_posix())
