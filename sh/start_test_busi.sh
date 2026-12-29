@@ -125,10 +125,12 @@ TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 # RUN_ID 把任务类型、数据集、划分、时间、GPU、种子和随机后缀串联起来，并关联日志与PID文件。
+source "${PROJECT_DIR}/sh/research_options.sh"
+read_research_options test_busi.py "${CONFIG_FILE}"
 RUN_ID="test_${DATASET}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}"
-RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
+RUN_DIR="${CKPT_DIR}/test_results/${RESEARCH_MODE}/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
-mkdir -p "${CKPT_DIR}/test_results"
+mkdir -p "${CKPT_DIR}/test_results/${RESEARCH_MODE}"
 mkdir "${RUN_DIR}"
 TEST_SAVE_DIR="${RUN_DIR}/outputs"
 OUTPUT_CSV="${RUN_DIR}/test_metrics.csv"
@@ -155,6 +157,7 @@ THRESHOLD="${THRESHOLD:-}"
 if [[ -n "${THRESHOLD}" ]]; then EXTRA_ARGS+=(--threshold "${THRESHOLD}"); fi
 
 PARAM_NAMES=(
+  RESEARCH_MODE RESEARCH_CONFIG
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED THRESHOLD
 
   MODEL_TRACE
@@ -191,6 +194,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_busi.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
+  "${RESEARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
