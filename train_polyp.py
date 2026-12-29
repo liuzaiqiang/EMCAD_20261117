@@ -58,6 +58,7 @@ from utils.polyp_utils import (
     supervised_structure_loss,
 )
 from lib.model_complexity import log_model_complexity
+from lib.research_options import add_research_options, finalize_research_train
 from lib.experiment_paths import make_experiment_dir
 from lib.benchmarking import log_environment, log_json, peak_memory_mb, reset_peak_memory, synchronize
 
@@ -429,7 +430,8 @@ def parse_args():
     parser.add_argument('--cosine_t_max', type=int, default=None, help='default: max_epochs')
     add_optimizer_options(parser)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_research_options(parser)
+    args = finalize_research_train(parser.parse_args())
     if args.aug_rotation_limit < 0 or not all(0 <= p <= 1 for p in (args.aug_rotate_prob, args.aug_vertical_flip_prob, args.aug_horizontal_flip_prob)):
         raise ValueError('Invalid augmentation settings')
     if args.structure_kernel_size < 1 or args.structure_kernel_size % 2 != 1:
