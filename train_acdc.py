@@ -78,6 +78,7 @@ from utils.acdc_utils import (
 # ACDCdataset 读取训练二维切片；ACDCVolumeDataset 读取/重组验证体；RandomGenerator 做同步增强。
 from utils.dataset_ACDC import ACDCVolumeDataset, ACDCdataset, RandomGenerator
 from lib.model_complexity import log_model_complexity
+from lib.research_options import add_research_options, finalize_research_train
 from lib.experiment_paths import make_experiment_dir
 from lib.benchmarking import log_environment, log_json, peak_memory_mb, reset_peak_memory, synchronize
 
@@ -174,7 +175,8 @@ def parse_args():
     parser.add_argument('--pin_memory', type=int, choices=[0, 1], default=None)
     add_optimizer_options(parser, add_scheduler=True)
     add_resume_options(parser)
-    args = parser.parse_args()
+    add_research_options(parser)
+    args = finalize_research_train(parser.parse_args())
     if args.dice_smooth <= 0:
         raise ValueError('dice_smooth must be positive')
     if not 0 <= args.rot_flip_prob <= 1 or not 0 <= args.rotate_prob <= 1 or args.rot_flip_prob + args.rotate_prob > 1:

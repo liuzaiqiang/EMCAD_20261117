@@ -109,10 +109,12 @@ test -f "${CONFIG_FILE}" || {
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
+source "${PROJECT_DIR}/sh/research_options.sh"
+read_research_options test_polyp.py "${CONFIG_FILE}"
 RUN_ID="test_${DATASET}_${DATASET_NAME}_${SPLIT}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}"
-RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
+RUN_DIR="${CKPT_DIR}/test_results/${RESEARCH_MODE}/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
-mkdir -p "${CKPT_DIR}/test_results"
+mkdir -p "${CKPT_DIR}/test_results/${RESEARCH_MODE}"
 mkdir "${RUN_DIR}"
 TEST_SAVE_DIR="${RUN_DIR}/outputs"
 OUTPUT_CSV="${RUN_DIR}/test_metrics.csv"
@@ -136,6 +138,7 @@ SEED="${SEED:-2222}"
 EXTRA_ARGS+=(--seed "${SEED}")
 
 PARAM_NAMES=(
+  RESEARCH_MODE RESEARCH_CONFIG
   SAVE_PROBABILITIES SAVE_PREDICTIONS SEED
 
   MODEL_TRACE
@@ -172,6 +175,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_polyp.py \
   --deterministic "${DETERMINISTIC}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
+  "${RESEARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
