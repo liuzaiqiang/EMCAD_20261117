@@ -1,5 +1,6 @@
 # json 读取训练运行目录中的 config.json 和数据划分摘要。
 import json
+from lib.research_options import restore_research_test
 # shutil.copy2 把测试所用划分元数据复制到输出目录。
 import shutil
 # sys.argv 判断用户是否显式覆盖模型结构参数。
@@ -137,6 +138,7 @@ def _parse_args():
     ) as stream:
         # 解析为字典。
         config = json.load(stream)
+    restore_research_test(args, config)
 
     # 取得检查点记录的数据集版本。
     config_dataset = config.get(
