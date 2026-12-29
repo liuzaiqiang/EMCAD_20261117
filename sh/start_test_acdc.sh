@@ -76,10 +76,12 @@ test -f "${CONFIG_FILE}" || { echo "[ERROR] checkpoint config not found: ${CONFI
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 # 日志名记录数据集与唯一运行标识；模型参数由Python从CONFIG_FILE读取。
+source "${PROJECT_DIR}/sh/research_options.sh"
+read_research_options test_acdc.py "${CONFIG_FILE}"
 RUN_ID="test_${DATASET}_${TS}_gpu${CUDA_VISIBLE_DEVICES}_RAND${RAND}"
-RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
+RUN_DIR="${CKPT_DIR}/test_results/${RESEARCH_MODE}/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
-mkdir -p "${CKPT_DIR}/test_results"
+mkdir -p "${CKPT_DIR}/test_results/${RESEARCH_MODE}"
 mkdir "${RUN_DIR}"
 TEST_SAVE_DIR="${RUN_DIR}/outputs"
 OUTPUT_CSV="${RUN_DIR}/test_metrics.csv"
@@ -105,6 +107,7 @@ DETERMINISTIC="${DETERMINISTIC:-1}"
 EXTRA_ARGS+=(--deterministic "${DETERMINISTIC}")
 
 PARAM_NAMES=(
+  RESEARCH_MODE RESEARCH_CONFIG
   SAVE_NII SAVE_NPZ SEED DETERMINISTIC
 
   MODEL_TRACE
@@ -139,6 +142,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u test_acdc.py \
   --z_spacing "${Z_SPACING}" \
   --max_cases "${MAX_CASES}" \
   --device "${DEVICE}" \
+  "${RESEARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
