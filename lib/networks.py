@@ -62,7 +62,7 @@ class EMCADNet(nn.Module):
     # --------------------------------------------------------------------------
     # num_classes 决定每个输出头的通道；其余参数控制 EMCAD 消融配置和编码器选择。
     def __init__(self, num_classes=1, kernel_sizes=[1, 3, 5], expansion_factor=2, dw_parallel=True, add=True, lgag_ks=3,
-                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR):
+                 activation='relu', encoder='pvt_v2_b2', pretrain=True, pretrained_dir=DEFAULT_PVT_DIR, research=None):
         # 初始化 nn.Module，使后续赋值的子模块和参数被 PyTorch 正确注册。
         super(EMCADNet, self).__init__()
         # conv block to convert single channel to 3 channels
@@ -216,6 +216,17 @@ class EMCADNet(nn.Module):
         self.out_head2 = nn.Conv2d(channels[2], num_classes, 1)
         # 最高分辨率 d1 输出头：channels[3] -> K。
         self.out_head1 = nn.Conv2d(channels[3], num_classes, 1)
+        # 在原始模型全部初始化后注册启用的研究模块，隔离初始化顺序。
+        if research and research["use_module1"]:
+            from lib.research_module1 import Module1
+            with torch.random.fork_rng(devices=[]):
+                self.research_module1 = Module1(channels[0], research["module1_width"],
+                                                research["module1_gain"], research["module1_scale"])
+        if research and research["use_module2"]:
+            from lib.research_module2 import Module2
+            with torch.random.fork_rng(devices=[]):
+                self.research_module2 = Module2(channels[3], num_classes, research["module2_width"],
+                                                research["module2_gain"], research["module2_scale"])
 
     # ------------------------------ forward 契约 ------------------------------
     # 输入：四维 PyTorch 图像张量 x=[B,C,H,W]。代码专门适配 C=1，骨干原生适配 C=3。
@@ -242,6 +253,8 @@ class EMCADNet(nn.Module):
         # x4 进入上采样主路，skip 按深到浅排列为 [x3,x2,x1]。
         # 返回 dec_outs=[d4,d3,d2,d1]，默认通道依次为 [512,320,128,64]。
         # 列表顺序不能改成 [x1,x2,x3]：EMCAD 第一次上采样后空间是 H/16，只能先与同为 H/16 的 x3 对齐融合。
+        if hasattr(self, "research_module1"):
+            x4 = self.research_module1(x4)
         dec_outs = self.decoder(x4, [x3, x2, x1])
 
         # prediction heads  
@@ -253,6 +266,8 @@ class EMCADNet(nn.Module):
         p2 = self.out_head2(dec_outs[2])
         # d1 位于 H/4，产生代码命名的 p1；它是实际推理采用的最高分辨率解码头。
         p1 = self.out_head1(dec_outs[3])
+        if hasattr(self, "research_module2"):
+            p1 = self.research_module2(p1, dec_outs[3])
 
         # 这里使用 scale_factor 而非显式 size=x.shape[-2:]，所以代码假设输入尺寸经过四次下采样后能被这些倍率精确还原。
         # 352 可被 32 整除，四个输出都会严格回到 352x352；若 H/W 不是 32 的合适倍数，卷积取整可能使放大后尺寸偏离原图。
