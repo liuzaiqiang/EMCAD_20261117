@@ -1,0 +1,1 @@
+branch,commit,dataset,split,seed,use_module1,use_module2,module1_width,module1_gain,module1_scale,module2_width,module2_gain,module2_scale,checkpoint,config,dice,hd95,hd95_unit,hd95_valid_cases,empty_gt,empty_pred,iou,asd,author_params_m,author_flops_g,img_size,inference_batch,latency_ms,peak_memory_mib,dice_delta_00,hd95_delta_00,notes
