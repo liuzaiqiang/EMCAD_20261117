@@ -110,10 +110,12 @@ RUN_ID="train_${DATASET}_${TS}_gpu_${CUDA_VISIBLE_DEVICES}_SEED_${SEED}_RAND_${R
 # tee -a把配置写入日志；RUN_ID同时打印到终端，供stop_train_acdc.sh作为参数使用。
 echo "[INFO] RUN_ID=${RUN_ID}"
 
+source "${PROJECT_DIR}/sh/research_options.sh"
+read_research_options train_acdc.py
 RUN_DIR="$("${PYTHON_BIN}" -m lib.experiment_paths \
   "${OUTPUT_DIR}" "${DATASET}" "${DATASET}" "${ENCODER}" "${IMG_SIZE}" \
   "${BATCH_SIZE}" "${MAX_EPOCHS}" "${SUPERVISION}" "${BASE_LR}" "${EXPANSION_FACTOR}" \
-  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}")"
+  "${LGAG_KS}" "${ACTIVATION_MSCB}" "${SEED}" "${KERNEL_SIZES_ARRAY[@]}" "${RESEARCH_ARGS[@]:0:4}")"
 # 与261114_topN_nrgz_mjzsy_CEPA一致：完整训练日志集中在项目根目录logs下。
 LOG_DIR="${PROJECT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
@@ -213,6 +215,7 @@ EXTRA_ARGS+=(--scheduler "${SCHEDULER}" --min_lr "${MIN_LR}")
 if [[ -n "${COSINE_T_MAX}" ]]; then EXTRA_ARGS+=(--cosine_t_max "${COSINE_T_MAX}"); fi
 
 PARAM_NAMES=(
+  RESEARCH_MODE RESEARCH_CONFIG
   RESUME_ENABLED RESUME_SAVE_EVERY RESUME_FROM
   OPTIMIZER MOMENTUM NESTEROV ADAM_AMSGRAD SCHEDULER MIN_LR COSINE_T_MAX
   PIN_MEMORY
@@ -261,6 +264,7 @@ nohup env RUN_ID="${RUN_ID}" "${PYTHON_BIN}" -u train_acdc.py \
   --n_gpu "${N_GPU}" \
   --deterministic "${DETERMINISTIC}" \
   --seed "${SEED}" \
+  "${RESEARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
@@ -272,3 +276,6 @@ echo "${PID}" > "${PID_FILE}"
 echo "[INFO] PID_FILE=${PID_FILE}"
 echo "[INFO] LOG_FILE=${LOG_FILE}"
 echo "[INFO] RUN_OUTPUT=${RUN_DIR}"
+if [[ "${WAIT_FOR_TRAIN:-0}" == 1 ]]; then
+  wait "${PID}"
+fi
