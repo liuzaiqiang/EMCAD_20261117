@@ -82,10 +82,12 @@ test -f "${LIST_DIR}/test_vol.txt" || { echo "[ERROR] test_vol.txt not found: ${
 
 TS="$(date +%F_%H%M%S)"
 RAND="$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+source "${PROJECT_DIR}/sh/research_options.sh"
+read_research_options test_synapse.py "${TRAIN_CONFIG}"
 RUN_ID="test_${DATASET}_${TS}_gpu_${CUDA_VISIBLE_DEVICES}_RAND_${RAND}"
-RUN_DIR="${CKPT_DIR}/test_results/${RUN_ID}"
+RUN_DIR="${CKPT_DIR}/test_results/${RESEARCH_MODE}/${RUN_ID}"
 LOG_DIR="${RUN_DIR}"
-mkdir -p "${CKPT_DIR}/test_results"
+mkdir -p "${CKPT_DIR}/test_results/${RESEARCH_MODE}"
 mkdir "${RUN_DIR}"
 TEST_SAVE_DIR="${RUN_DIR}/outputs"
 LOG_FILE="${RUN_DIR}/test.log"
@@ -112,6 +114,7 @@ Z_SPACING="${Z_SPACING:-1}"
 EXTRA_ARGS+=(--z_spacing "${Z_SPACING}")
 
 PARAM_NAMES=(
+  RESEARCH_MODE RESEARCH_CONFIG
   NUM_WORKERS Z_SPACING
   SAVE_VOLUMES DETERMINISTIC SEED
 
@@ -143,6 +146,7 @@ nohup env RUN_ID="${RUN_ID}" bash "${PROJECT_DIR}/sh/test_supervisor.sh" "${PID_
   --volume_path "${VOLUME_PATH}" \
   --list_dir "${LIST_DIR}" \
   "${EXPORT_FLAGS[@]}" \
+  "${RESEARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   >> "${LOG_FILE}" 2>&1 < /dev/null &
 
