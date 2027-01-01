@@ -13,6 +13,7 @@ import uuid
 import numpy as np
 import torch
 from utils.checkpoint_stats import without_profiling_stats
+from lib.research_options import resume_config_fields
 
 VERSION = 1
 LATEST = "resume_latest.pth"
@@ -86,7 +87,8 @@ def _target(model):
 
 
 def _config(args):
-    return {k: v for k, v in vars(args).items() if k not in IGNORED}
+    ignored = IGNORED | resume_config_fields(args)
+    return {k: v for k, v in vars(args).items() if k not in ignored}
 
 
 def _loader_identity(args, loaders):
@@ -154,7 +156,8 @@ def _artifact_files(run_dir):
 
 def _copy_sync(src, dst):
     shutil.copy2(src, dst)
-    with open(dst, "rb") as stream:
+    # Windows FlushFileBuffers requires a writable handle even when the copy is complete.
+    with open(dst, "r+b" if os.name == "nt" else "rb") as stream:
         os.fsync(stream.fileno())
 
 
