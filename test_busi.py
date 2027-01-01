@@ -2,6 +2,7 @@
 import hashlib
 # json 读取训练 config.json 与数据 split_summary.json。
 import json
+from lib.research_options import restore_research_test
 # shutil.copy2 保存测试使用的数据划分证据。
 import shutil
 # sys.argv 识别用户是否显式给出结构/阈值选项。
@@ -211,6 +212,7 @@ def _parse_args():
     ) as stream:
         # JSON转字典。
         config = json.load(stream)
+    restore_research_test(args, config)
 
     # 读取保存的数据集名。
     config_dataset = config.get(
